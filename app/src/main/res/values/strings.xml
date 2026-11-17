@@ -1,0 +1,37 @@
+<resources>
+    <string name="app_name">GlyphCode</string>
+    <string name="tab_translate">Translate</string>
+    <string name="tab_codex">Codex</string>
+    <string name="tab_practice">Practice</string>
+    <string name="direction_text_to_cipher">Text → Cipher</string>
+    <string name="direction_cipher_to_text">Cipher → Text</string>
+    <string name="swap_direction_cd">Swap translation direction</string>
+    <string name="input_label_text">Plain Text (A–Z, 0–9)</string>
+    <string name="input_label_cipher">Cipher Sequence (•, -, +, /, ///)</string>
+    <string name="input_hint_text">Type words or sentences (use . ! ? to separate sentences)</string>
+    <string name="input_hint_cipher">Tap the cipher pad below or paste • and - sequences</string>
+    <string name="output_label_cipher">Encoded Signal</string>
+    <string name="output_label_text">Decoded Message</string>
+    <string name="output_empty_hint">Translation appears live as you compose.</string>
+    <string name="action_copy">Copy</string>
+    <string name="action_share">Share</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_play_signal">Play Signal</string>
+    <string name="action_stop_signal">Stop</string>
+    <string name="copied_snackbar">Copied to clipboard</string>
+    <string name="toggle_keyboard_mode">System Keyboard</string>
+    <string name="toggle_keypad_mode">Cipher Pad</string>
+    <string name="breakdown_title">Signal Breakdown</string>
+    <string name="delimiters_title">Delimiters</string>
+    <string name="codex_search_hint">Search letter, digit, or code…</string>
+    <string name="filter_all">All (39)</string>
+    <string name="filter_letters">Letters (A–Z)</string>
+    <string name="filter_digits">Digits (0–9)</string>
+    <string name="filter_delimiters">Delimiters</string>
+    <string name="practice_title">Signal Drill</string>
+    <string name="practice_decode_mode">Decode Signal</string>
+    <string name="practice_encode_mode">Encode Glyph</string>
+    <string name="practice_next">Next Challenge</string>
+    <string name="practice_check">Check</string>
+    <string name="practice_reveal">Reveal</string>
+</resources>

@@ -1,0 +1,6 @@
+{
+  "name": "GlyphCode",
+  "description": "Bidirectional translator, interactive cipher keypad, codex, and signal practice for a custom dot-and-dash language.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
