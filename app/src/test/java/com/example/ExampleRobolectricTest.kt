@@ -2,11 +2,10 @@ package com.example
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -23,65 +22,48 @@ class ExampleRobolectricTest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun `app name matches GlyphCode`() {
+    fun `app name matches Cool Calculator`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        assertEquals("GlyphCode", context.getString(R.string.app_name))
+        assertEquals("Cool Calculator", context.getString(R.string.app_name))
     }
 
     @Test
-    fun `preset translation and round trip swap works`() {
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("preset_chip_0").performClick()
+    fun `basic calculation page switching and navigation work`() {
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("translator_output_text")
-            .performScrollTo()
-            .assertIsDisplayed()
-            .assertTextEquals("••-••+•---•+•-•+•-•+---/•-•-•-•-•+---+-••-•-+•-•+••--")
-
-        composeRule.onNodeWithTag("swap_direction_button")
-            .performScrollTo()
-            .performClick()
+        // 7 * 8 = 56
+        composeRule.onNodeWithTag("key_7").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("key_mul").performClick()
+        composeRule.onNodeWithTag("key_8").performClick()
+        composeRule.onNodeWithTag("key_equals").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithText("= 56").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("translator_output_text")
-            .performScrollTo()
-            .assertIsDisplayed()
-            .assertTextEquals("HELLO WORLD")
-    }
+        // Switch page button cycles from 1/5 -> 2/5 (Scientific) -> 3/5 (Calc) -> 4/5 (Logic)
+        composeRule.onNodeWithTag("switch_page_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("key_sin").assertIsDisplayed()
 
-    @Test
-    fun `cipher keypad appends dots dashes and delimiters to decode`() {
+        composeRule.onNodeWithTag("switch_page_button").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("direction_cipher_pill").performClick()
-        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("key_integral").assertIsDisplayed()
 
-        // Tap A = •••-
-        composeRule.onNodeWithTag("keypad_dot").performClick()
-        composeRule.onNodeWithTag("keypad_dot").performClick()
-        composeRule.onNodeWithTag("keypad_dot").performClick()
-        composeRule.onNodeWithTag("keypad_dash").performClick()
-        composeRule.onNodeWithTag("keypad_letter_sep").performClick()
-        // Tap C = ••
-        composeRule.onNodeWithTag("keypad_dot").performClick()
-        composeRule.onNodeWithTag("keypad_dot").performClick()
+        composeRule.onNodeWithTag("switch_page_button").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("key_theta").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("translator_output_text")
-            .performScrollTo()
-            .assertIsDisplayed()
-            .assertTextEquals("AC")
-    }
+        // Navigate to Photo Scan screen via top scan button
+        composeRule.onNodeWithTag("scan_math_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Photo Math Solver").assertIsDisplayed()
 
-    @Test
-    fun `navigate across codex and practice tabs`() {
+        // Navigate to Graph and Tools tabs
+        composeRule.onNodeWithTag("nav_graph").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("nav_codex").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("codex_search_field").assertIsDisplayed()
+        composeRule.onNodeWithTag("graph_canvas_card").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("nav_practice").performClick()
+        composeRule.onNodeWithTag("nav_tools").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("practice_prompt_code").assertIsDisplayed()
+        composeRule.onNodeWithText("Calculator Utilities").assertIsDisplayed()
     }
 }

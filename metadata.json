@@ -1,6 +1,6 @@
 {
-  "name": "GlyphCode",
-  "description": "Bidirectional translator, interactive cipher keypad, codex, and signal practice for a custom dot-and-dash language.",
+  "name": "Cool Calculator",
+  "description": "All-in-one multi-page scientific, symbolic, graphing, converter, and AI photo math solver calculator.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

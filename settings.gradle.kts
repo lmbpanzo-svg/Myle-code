@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "GlyphCode"
+rootProject.name = "Cool Calculator"
 
 include(":app")

@@ -1,106 +1,141 @@
 package com.example.ui.theme
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
+import com.example.calculator.model.ThemePreference
 
-private val DarkColorScheme = darkColorScheme(
-    primary = ConsoleAmber,
-    onPrimary = Color(0xFF280D00),
-    primaryContainer = ConsoleAmberContainer,
-    onPrimaryContainer = OnConsoleAmberContainer,
-    secondary = ConsoleTeal,
-    onSecondary = Color(0xFF00201D),
-    secondaryContainer = ConsoleTealContainer,
-    onSecondaryContainer = OnConsoleTealContainer,
-    tertiary = ConsoleIndigo,
-    onTertiary = Color(0xFF0A144A),
-    tertiaryContainer = ConsoleIndigoContainer,
-    onTertiaryContainer = OnConsoleIndigoContainer,
-    background = ConsoleObsidian,
-    onBackground = ConsoleInk,
-    surface = ConsoleObsidian,
-    onSurface = ConsoleInk,
-    surfaceVariant = ConsoleSlateHigh,
-    onSurfaceVariant = ConsoleInkMuted,
-    surfaceContainerLowest = ConsoleObsidian,
-    surfaceContainerLow = ConsoleSlate,
-    surfaceContainer = ConsoleSlateHigh,
-    surfaceContainerHigh = ConsoleSlateHighest,
-    outline = ConsoleHairline,
-    outlineVariant = Color(0xFF282D37),
-    error = ConsoleError,
-    errorContainer = ConsoleErrorContainer,
-    onErrorContainer = OnConsoleErrorContainer,
+@Immutable
+data class CalculatorPalette(
+    val digitKeyBg: Color,
+    val digitKeyFg: Color,
+    val functionKeyBg: Color,
+    val functionKeyFg: Color,
+    val operatorKeyBg: Color,
+    val operatorKeyFg: Color,
+    val equalsKeyBg: Color,
+    val equalsKeyFg: Color,
+    val clearKeyBg: Color,
+    val clearKeyFg: Color,
+    val displayCardBg: Color,
+    val displayGlow: Color,
+    val accentCyan: Color,
+    val accentAmber: Color,
+    val accentEmerald: Color,
+    val accentViolet: Color,
+    val isDark: Boolean,
 )
 
-private val LightColorScheme = lightColorScheme(
-    primary = SignalAmber,
+private val DarkPalette = CalculatorPalette(
+    digitKeyBg = DarkKeyDigit,
+    digitKeyFg = DarkTextPrimary,
+    functionKeyBg = DarkKeyFunction,
+    functionKeyFg = ElectricCyan,
+    operatorKeyBg = Color(0xFF292524),
+    operatorKeyFg = WarmAmber,
+    equalsKeyBg = ElectricCyan,
+    equalsKeyFg = Color(0xFF06131F),
+    clearKeyBg = Color(0xFF311622),
+    clearKeyFg = CoralClear,
+    displayCardBg = DarkSurface,
+    displayGlow = ElectricCyan.copy(alpha = 0.14f),
+    accentCyan = ElectricCyan,
+    accentAmber = WarmAmber,
+    accentEmerald = EmeraldSolve,
+    accentViolet = VioletGraph,
+    isDark = true,
+)
+
+private val LightPalette = CalculatorPalette(
+    digitKeyBg = LightKeyDigit,
+    digitKeyFg = LightTextPrimary,
+    functionKeyBg = LightKeyFunction,
+    functionKeyFg = ElectricCyanDark,
+    operatorKeyBg = Color(0xFFFEF3C7),
+    operatorKeyFg = WarmAmberDark,
+    equalsKeyBg = ElectricCyanDark,
+    equalsKeyFg = Color.White,
+    clearKeyBg = Color(0xFFFFE4E6),
+    clearKeyFg = CoralClearDark,
+    displayCardBg = LightSurface,
+    displayGlow = ElectricCyanDark.copy(alpha = 0.10f),
+    accentCyan = ElectricCyanDark,
+    accentAmber = WarmAmberDark,
+    accentEmerald = EmeraldSolveDark,
+    accentViolet = VioletGraph,
+    isDark = false,
+)
+
+val LocalCalculatorPalette = staticCompositionLocalOf { DarkPalette }
+
+private val CoolDarkColorScheme = darkColorScheme(
+    primary = ElectricCyan,
+    onPrimary = Color(0xFF06131F),
+    primaryContainer = DarkSurfaceElevated,
+    onPrimaryContainer = DarkTextPrimary,
+    secondary = WarmAmber,
+    onSecondary = Color(0xFF1F1302),
+    secondaryContainer = DarkKeyOperator,
+    onSecondaryContainer = DarkTextPrimary,
+    tertiary = EmeraldSolve,
+    onTertiary = Color(0xFF031B12),
+    background = DarkBackground,
+    onBackground = DarkTextPrimary,
+    surface = DarkSurface,
+    onSurface = DarkTextPrimary,
+    surfaceVariant = DarkSurfaceElevated,
+    onSurfaceVariant = DarkTextSecondary,
+    outline = DarkOutline,
+    error = CoralClear,
+    onError = Color.White,
+)
+
+private val CoolLightColorScheme = lightColorScheme(
+    primary = ElectricCyanDark,
     onPrimary = Color.White,
-    primaryContainer = SignalAmberContainer,
-    onPrimaryContainer = OnSignalAmberContainer,
-    secondary = SignalTeal,
+    primaryContainer = LightKeyOperator,
+    onPrimaryContainer = LightTextPrimary,
+    secondary = WarmAmberDark,
     onSecondary = Color.White,
-    secondaryContainer = SignalTealContainer,
-    onSecondaryContainer = OnSignalTealContainer,
-    tertiary = SignalIndigo,
+    secondaryContainer = Color(0xFFFEF3C7),
+    onSecondaryContainer = LightTextPrimary,
+    tertiary = EmeraldSolveDark,
     onTertiary = Color.White,
-    tertiaryContainer = SignalIndigoContainer,
-    onTertiaryContainer = OnSignalIndigoContainer,
-    background = StudioIvory,
-    onBackground = StudioInk,
-    surface = StudioIvory,
-    onSurface = StudioInk,
-    surfaceVariant = StudioSand,
-    onSurfaceVariant = StudioInkMuted,
-    surfaceContainerLowest = StudioPaper,
-    surfaceContainerLow = StudioPaper,
-    surfaceContainer = StudioSand,
-    surfaceContainerHigh = StudioSandHigh,
-    outline = StudioHairline,
-    outlineVariant = Color(0xFFE3DDD0),
-    error = SignalError,
-    errorContainer = SignalErrorContainer,
-    onErrorContainer = OnSignalErrorContainer,
-)
-
-val GlyphCodeShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(28.dp),
+    background = LightBackground,
+    onBackground = LightTextPrimary,
+    surface = LightSurface,
+    onSurface = LightTextPrimary,
+    surfaceVariant = LightSurfaceElevated,
+    onSurfaceVariant = LightTextSecondary,
+    outline = LightOutline,
+    error = CoralClearDark,
+    onError = Color.White,
 )
 
 @Composable
-fun GlyphCodeTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = false,
+fun CoolCalculatorTheme(
+    themePreference: ThemePreference = ThemePreference.DARK,
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
+    val useDark = when (themePreference) {
+        ThemePreference.DARK -> true
+        ThemePreference.LIGHT -> false
+        ThemePreference.SYSTEM -> isSystemInDarkTheme()
     }
+    val colorScheme = if (useDark) CoolDarkColorScheme else CoolLightColorScheme
+    val palette = if (useDark) DarkPalette else LightPalette
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        shapes = GlyphCodeShapes,
-        content = content,
-    )
+    CompositionLocalProvider(LocalCalculatorPalette provides palette) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            content = content,
+        )
+    }
 }

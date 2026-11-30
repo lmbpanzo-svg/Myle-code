@@ -2,52 +2,35 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Light Palette — Warm Telegraph Studio
-val StudioIvory = Color(0xFFF6F3EC)
-val StudioPaper = Color(0xFFFFFFFF)
-val StudioSand = Color(0xFFEBE5D9)
-val StudioSandHigh = Color(0xFFE1D9CA)
-val StudioInk = Color(0xFF1A1C1E)
-val StudioInkMuted = Color(0xFF545A62)
-val StudioHairline = Color(0xFFD4CCBD)
+// Dark Precision Instrument Palette
+val DarkBackground = Color(0xFF0A1120)
+val DarkSurface = Color(0xFF111B30)
+val DarkSurfaceElevated = Color(0xFF1A2742)
+val DarkKeyDigit = Color(0xFF1E293B)
+val DarkKeyFunction = Color(0xFF152036)
+val DarkKeyOperator = Color(0xFF283548)
+val DarkTextPrimary = Color(0xFFF8FAFC)
+val DarkTextSecondary = Color(0xFF94A3B8)
+val DarkOutline = Color(0xFF26354D)
 
-val SignalAmber = Color(0xFFC84B14)
-val SignalAmberContainer = Color(0xFFFFE4D6)
-val OnSignalAmberContainer = Color(0xFF3E1200)
+// Light Drafting Paper Palette
+val LightBackground = Color(0xFFF1F5F9)
+val LightSurface = Color(0xFFFFFFFF)
+val LightSurfaceElevated = Color(0xFFE2E8F0)
+val LightKeyDigit = Color(0xFFFFFFFF)
+val LightKeyFunction = Color(0xFFE8EFF7)
+val LightKeyOperator = Color(0xFFDBEAFE)
+val LightTextPrimary = Color(0xFF0F172A)
+val LightTextSecondary = Color(0xFF475569)
+val LightOutline = Color(0xFFCBD5E1)
 
-val SignalTeal = Color(0xFF15665F)
-val SignalTealContainer = Color(0xFFCBECE8)
-val OnSignalTealContainer = Color(0xFF00201D)
-
-val SignalIndigo = Color(0xFF3F51B5)
-val SignalIndigoContainer = Color(0xFFE0E5FF)
-val OnSignalIndigoContainer = Color(0xFF0A144A)
-
-val SignalError = Color(0xFFBA1A1A)
-val SignalErrorContainer = Color(0xFFFFDAD6)
-val OnSignalErrorContainer = Color(0xFF410002)
-
-// Dark Palette — Obsidian Signal Console
-val ConsoleObsidian = Color(0xFF111317)
-val ConsoleSlate = Color(0xFF1A1D23)
-val ConsoleSlateHigh = Color(0xFF232730)
-val ConsoleSlateHighest = Color(0xFF2D323D)
-val ConsoleInk = Color(0xFFF0EDE6)
-val ConsoleInkMuted = Color(0xFFA7ADB7)
-val ConsoleHairline = Color(0xFF343A46)
-
-val ConsoleAmber = Color(0xFFFF8A4C)
-val ConsoleAmberContainer = Color(0xFF5B2305)
-val OnConsoleAmberContainer = Color(0xFFFFDBD0)
-
-val ConsoleTeal = Color(0xFF52D1C4)
-val ConsoleTealContainer = Color(0xFF09443F)
-val OnConsoleTealContainer = Color(0xFFB3F4EC)
-
-val ConsoleIndigo = Color(0xFF9FB0FF)
-val ConsoleIndigoContainer = Color(0xFF25326B)
-val OnConsoleIndigoContainer = Color(0xFFE0E5FF)
-
-val ConsoleError = Color(0xFFFFB4AB)
-val ConsoleErrorContainer = Color(0xFF93000A)
-val OnConsoleErrorContainer = Color(0xFFFFDAD6)
+// Shared Accent Tokens
+val ElectricCyan = Color(0xFF22D3EE)
+val ElectricCyanDark = Color(0xFF0284C7)
+val WarmAmber = Color(0xFFF59E0B)
+val WarmAmberDark = Color(0xFFD97706)
+val EmeraldSolve = Color(0xFF10B981)
+val EmeraldSolveDark = Color(0xFF059669)
+val CoralClear = Color(0xFFF43F5E)
+val CoralClearDark = Color(0xFFE11D48)
+val VioletGraph = Color(0xFFA855F7)
