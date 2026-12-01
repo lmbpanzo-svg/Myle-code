@@ -16,6 +16,7 @@ import com.example.calculator.model.HistoryEntry
 import com.example.calculator.model.PhotoSolveResult
 import com.example.calculator.model.ThemePreference
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.content
@@ -172,11 +173,24 @@ class CalculatorRepository(private val context: Context) {
         )
     }
 
+    private fun ensureFirebaseInitialized() {
+        if (FirebaseApp.getApps(context).isEmpty()) {
+            FirebaseApp.initializeApp(context)
+        }
+        if (FirebaseApp.getApps(context).isEmpty()) {
+            throw IllegalStateException(
+                "Firebase is not configured in this APK (app/google-services.json was missing when built). " +
+                    "Build the APK from AI Studio or include app/google-services.json in your GitHub build."
+            )
+        }
+    }
+
     suspend fun solveMathFromImage(
         bitmap: Bitmap,
         userHint: String,
         angleUnit: AngleUnit,
     ): PhotoSolveResult {
+        ensureFirebaseInitialized()
         val scaled = scaleBitmapForAi(bitmap, maxDim = 1600)
         val prompt = buildString {
             append("You are an expert mathematics tutor and solver. ")
@@ -216,6 +230,7 @@ class CalculatorRepository(private val context: Context) {
         expression: String,
         angleUnit: AngleUnit,
     ): PhotoSolveResult {
+        ensureFirebaseInitialized()
         val prompt = buildString {
             append("Solve, simplify, or evaluate the following mathematical or logic expression step-by-step: ")
             append(expression)

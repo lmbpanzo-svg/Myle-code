@@ -7,7 +7,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import com.google.firebase.FirebaseApp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,9 +24,13 @@ class ExampleRobolectricTest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun `app name matches Cool Calculator`() {
+    fun `app name matches Cool Calculator and Firebase initializes`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         assertEquals("Cool Calculator", context.getString(R.string.app_name))
+        assertTrue(
+            "Expected FirebaseApp to be initialized from google-services.json",
+            FirebaseApp.getApps(context).isNotEmpty()
+        )
     }
 
     @Test
