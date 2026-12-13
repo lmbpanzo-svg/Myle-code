@@ -45,6 +45,10 @@ data class SimulationConfig(
     val glowEnabled: Boolean = true,
     val particleRadius: Float = 4.2f,
     val symmetricMatrix: Boolean = false,
+    val crowdRepulsionEnabled: Boolean = true,
+    val crowdThreshold: Int = 18,
+    val crowdStrength: Float = 1.6f,
+    val crowdRadiusFactor: Float = 0.65f,
 )
 
 @Immutable

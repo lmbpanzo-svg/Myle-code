@@ -66,6 +66,10 @@ fun PhysicsControlSheet(
     onToggleGlow: () -> Unit,
     onToggleTrails: () -> Unit,
     onTrailPersistenceChange: (Float) -> Unit,
+    onToggleCrowdRepulsion: () -> Unit,
+    onCrowdThresholdChange: (Int) -> Unit,
+    onCrowdStrengthChange: (Float) -> Unit,
+    onCrowdRadiusFactorChange: (Float) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -168,6 +172,63 @@ fun PhysicsControlSheet(
                 onValueChange = onTimeScaleChange,
                 testTag = "slider_time_scale",
             )
+        }
+
+        // Overcrowding Repulsion Section
+        SectionCard(title = "Overcrowding Repulsion") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = "Anti-Clumping Pressure",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LabTextPrimary,
+                    )
+                    Text(
+                        text = "Repel particles when too many gather in one place",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LabTextSecondary,
+                    )
+                }
+                Switch(
+                    checked = config.crowdRepulsionEnabled,
+                    onCheckedChange = { onToggleCrowdRepulsion() },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = ObsidianVoid,
+                        checkedTrackColor = LabCyan,
+                    ),
+                    modifier = Modifier.testTag("switch_crowd_repulsion"),
+                )
+            }
+            if (config.crowdRepulsionEnabled) {
+                LabeledSlider(
+                    label = "Max Crowd Density",
+                    valueText = "${config.crowdThreshold} neighbors",
+                    value = config.crowdThreshold.toFloat(),
+                    range = 4f..60f,
+                    onValueChange = { onCrowdThresholdChange(it.roundToInt()) },
+                    testTag = "slider_crowd_threshold",
+                )
+                LabeledSlider(
+                    label = "Repulsion Strength",
+                    valueText = String.format(Locale.US, "%.1fx", config.crowdStrength),
+                    value = config.crowdStrength,
+                    range = 0.2f..5.0f,
+                    onValueChange = onCrowdStrengthChange,
+                    testTag = "slider_crowd_strength",
+                )
+                LabeledSlider(
+                    label = "Crowd Check Radius",
+                    valueText = "${(config.crowdRadiusFactor * 100f).roundToInt()}% r_max",
+                    value = config.crowdRadiusFactor,
+                    range = 0.25f..1.0f,
+                    onValueChange = onCrowdRadiusFactorChange,
+                    testTag = "slider_crowd_radius",
+                )
+            }
         }
 
         // Boundary & Spawn Section

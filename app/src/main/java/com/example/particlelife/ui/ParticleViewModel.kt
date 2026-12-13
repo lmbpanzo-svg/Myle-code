@@ -298,6 +298,22 @@ class ParticleViewModel : ViewModel() {
         updateConfig { it.copy(particleRadius = radius.coerceIn(2.0f, 9.0f)) }
     }
 
+    fun toggleCrowdRepulsion() {
+        updateConfig { it.copy(crowdRepulsionEnabled = !it.crowdRepulsionEnabled) }
+    }
+
+    fun setCrowdThreshold(threshold: Int) {
+        updateConfig { it.copy(crowdThreshold = threshold.coerceIn(4, 60)) }
+    }
+
+    fun setCrowdStrength(strength: Float) {
+        updateConfig { it.copy(crowdStrength = strength.coerceIn(0.2f, 5.0f)) }
+    }
+
+    fun setCrowdRadiusFactor(factor: Float) {
+        updateConfig { it.copy(crowdRadiusFactor = factor.coerceIn(0.25f, 1.0f)) }
+    }
+
     private fun updateConfig(transform: (SimulationConfig) -> SimulationConfig) {
         val next = transform(_uiState.value.config)
         engine.updateConfig(next)

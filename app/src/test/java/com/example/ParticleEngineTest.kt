@@ -5,6 +5,8 @@ import com.example.particlelife.engine.ParticleEngine
 import com.example.particlelife.engine.RenderSnapshot
 import com.example.particlelife.model.BoundaryMode
 import com.example.particlelife.model.SimulationConfig
+import com.example.particlelife.model.SpawnPattern
+import kotlin.math.hypot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -109,5 +111,47 @@ class ParticleEngineTest {
             assertTrue("x=$x out of bounce bounds", x in 0f..1000f)
             assertTrue("y=$y out of bounce bounds", y in 0f..1200f)
         }
+    }
+
+    @Test
+    fun `overcrowding repulsion spreads dense clusters further than when disabled`() {
+        fun measureSpread(crowdEnabled: Boolean): Double {
+            val engine = ParticleEngine(Random(777))
+            val cfg = SimulationConfig(
+                particleCount = 180,
+                speciesCount = 2,
+                rMax = 140f,
+                beta = 0.15f,
+                forceFactor = 14f,
+                boundaryMode = BoundaryMode.BOUNCE,
+                spawnPattern = SpawnPattern.BIG_BANG,
+                crowdRepulsionEnabled = crowdEnabled,
+                crowdThreshold = 6,
+                crowdStrength = 3.5f,
+                crowdRadiusFactor = 0.85f,
+            )
+            engine.setWorldBounds(1000f, 1000f)
+            engine.updateConfig(cfg)
+            engine.setMatrix(listOf(0.9f, 0.9f, 0.9f, 0.9f), 2)
+            engine.respawnParticles(SpawnPattern.BIG_BANG)
+
+            repeat(30) {
+                engine.step(0.016f)
+            }
+
+            var sumDist = 0.0
+            for (i in 0 until 180) {
+                val (x, y) = engine.getParticlePosition(i)
+                sumDist += hypot((x - 500f).toDouble(), (y - 500f).toDouble())
+            }
+            return sumDist / 180.0
+        }
+
+        val spreadWithoutCrowd = measureSpread(crowdEnabled = false)
+        val spreadWithCrowd = measureSpread(crowdEnabled = true)
+        assertTrue(
+            "Expected overcrowding repulsion ($spreadWithCrowd) to disperse particles wider than without ($spreadWithoutCrowd)",
+            spreadWithCrowd > spreadWithoutCrowd,
+        )
     }
 }

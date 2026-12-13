@@ -62,6 +62,8 @@ class ParticleEngine(
     private val velX = FloatArray(MAX_PARTICLES)
     private val velY = FloatArray(MAX_PARTICLES)
     private val types = IntArray(MAX_PARTICLES)
+    private var prevDensity = IntArray(MAX_PARTICLES)
+    private var nextDensity = IntArray(MAX_PARTICLES)
 
     // Flat spatial hash grid linked list
     private var gridHead = IntArray(4096)
@@ -151,6 +153,8 @@ class ParticleEngine(
         val n = config.particleCount.coerceIn(10, MAX_PARTICLES)
         val s = config.speciesCount.coerceIn(2, MAX_SPECIES)
         particleCount = n
+        Arrays.fill(prevDensity, 0, MAX_PARTICLES, 0)
+        Arrays.fill(nextDensity, 0, MAX_PARTICLES, 0)
         for (i in 0 until n) {
             spawnSingleParticle(i, pattern, s)
         }
@@ -224,6 +228,7 @@ class ParticleEngine(
         repeat(subSteps) {
             val grid = prepareGrid()
             computeForcesForRange(0, particleCount, subDt, grid)
+            swapDensityBuffers()
             integrateParticles(subDt)
         }
         publishSnapshot()
@@ -265,6 +270,7 @@ class ParticleEngine(
             }
 
             synchronized(this) {
+                swapDensityBuffers()
                 integrateParticles(subDt)
             }
         }
@@ -292,7 +298,17 @@ class ParticleEngine(
         val tTool: TouchTool,
         val tRadius: Float,
         val subDt: Float,
+        val crowdRepulsionEnabled: Boolean,
+        val crowdThreshold: Int,
+        val crowdStrength: Float,
+        val crowdRadius: Float,
     )
+
+    private fun swapDensityBuffers() {
+        val tmp = prevDensity
+        prevDensity = nextDensity
+        nextDensity = tmp
+    }
 
     private fun prepareGrid(): GridParams {
         val rMax = config.rMax.coerceIn(25f, 300f)
@@ -319,7 +335,8 @@ class ParticleEngine(
         }
 
         val halfLife = config.frictionHalfLife.coerceAtLeast(0.002f)
-        val rawDt = 0.016f // overridden by caller via subDt in GridParams? Wait: pass dummy, compute in caller!
+        val rawDt = 0.016f
+        val crowdRadius = (rMax * config.crowdRadiusFactor.coerceIn(0.25f, 1.0f)).coerceAtLeast(10f)
         return GridParams(
             cols = cols,
             rows = rows,
@@ -328,7 +345,7 @@ class ParticleEngine(
             rMax = rMax,
             beta = config.beta.coerceIn(0.02f, 0.90f),
             forceFactor = config.forceFactor,
-            frictionFactor = halfLife, // store halfLife here, compute pow with actual subDt below
+            frictionFactor = halfLife,
             wrap = config.boundaryMode == BoundaryMode.WRAP,
             w = w,
             h = h,
@@ -339,6 +356,10 @@ class ParticleEngine(
             tTool = touchTool,
             tRadius = touchRadius,
             subDt = rawDt,
+            crowdRepulsionEnabled = config.crowdRepulsionEnabled,
+            crowdThreshold = config.crowdThreshold.coerceIn(3, 80),
+            crowdStrength = config.crowdStrength.coerceIn(0.1f, 6.0f),
+            crowdRadius = crowdRadius,
         )
     }
 
@@ -375,10 +396,20 @@ class ParticleEngine(
         val tRSq = tR * tR
         val tTool = g.tTool
 
+        val crowdOn = g.crowdRepulsionEnabled
+        val crowdRadius = g.crowdRadius
+        val crowdRadiusSq = crowdRadius * crowdRadius
+        val invCrowdRadius = 1f / crowdRadius
+        val crowdThresh = g.crowdThreshold
+        val invCrowdThresh = 1f / crowdThresh.toFloat()
+        val crowdStrength = g.crowdStrength
+
         for (i in startIdx until endIdx) {
             val xi = posX[i]
             val yi = posY[i]
             val typeOffset = types[i] * MAX_SPECIES
+            val densityI = prevDensity[i]
+            var localCount = 0
             var totalFx = 0f
             var totalFy = 0f
 
@@ -397,14 +428,28 @@ class ParticleEngine(
                                 }
                                 val distSq = dx * dx + dy * dy
                                 if (distSq < rMaxSq) {
+                                    if (distSq < crowdRadiusSq) {
+                                        localCount++
+                                    }
                                     if (distSq > 1e-4f) {
                                         val dist = sqrt(distSq)
                                         val r = dist * invRMax
-                                        val f = if (r < beta) {
+                                        var f = if (r < beta) {
                                             r * invBeta - 1f
                                         } else {
                                             val attr = matrix[typeOffset + types[j]]
                                             attr * (1f - abs(2f * r - 1f - beta) * invOneMinusBeta)
+                                        }
+                                        if (crowdOn && distSq < crowdRadiusSq) {
+                                            val excessI = if (densityI > crowdThresh) densityI - crowdThresh else 0
+                                            val dj = prevDensity[j]
+                                            val excessJ = if (dj > crowdThresh) dj - crowdThresh else 0
+                                            val avgExcess = (excessI + excessJ) * 0.5f
+                                            if (avgExcess > 0f) {
+                                                val falloff = 1f - dist * invCrowdRadius
+                                                val pressure = (avgExcess * invCrowdThresh).coerceAtMost(4f) * crowdStrength * falloff
+                                                f -= pressure
+                                            }
                                         }
                                         val s = f / dist
                                         totalFx += dx * s
@@ -452,14 +497,28 @@ class ParticleEngine(
                                 }
                                 val distSq = dx * dx + dy * dy
                                 if (distSq < rMaxSq) {
+                                    if (distSq < crowdRadiusSq) {
+                                        localCount++
+                                    }
                                     if (distSq > 1e-4f) {
                                         val dist = sqrt(distSq)
                                         val r = dist * invRMax
-                                        val f = if (r < beta) {
+                                        var f = if (r < beta) {
                                             r * invBeta - 1f
                                         } else {
                                             val attr = matrix[typeOffset + types[j]]
                                             attr * (1f - abs(2f * r - 1f - beta) * invOneMinusBeta)
+                                        }
+                                        if (crowdOn && distSq < crowdRadiusSq) {
+                                            val excessI = if (densityI > crowdThresh) densityI - crowdThresh else 0
+                                            val dj = prevDensity[j]
+                                            val excessJ = if (dj > crowdThresh) dj - crowdThresh else 0
+                                            val avgExcess = (excessI + excessJ) * 0.5f
+                                            if (avgExcess > 0f) {
+                                                val falloff = 1f - dist * invCrowdRadius
+                                                val pressure = (avgExcess * invCrowdThresh).coerceAtMost(4f) * crowdStrength * falloff
+                                                f -= pressure
+                                            }
                                         }
                                         val s = f / dist
                                         totalFx += dx * s
@@ -475,6 +534,8 @@ class ParticleEngine(
                     }
                 }
             }
+
+            nextDensity[i] = localCount
 
             var ax = totalFx * accelScale
             var ay = totalFy * accelScale

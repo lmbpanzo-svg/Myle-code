@@ -230,6 +230,10 @@ fun ParticleLifeApp(
                             onToggleGlow = viewModel::toggleGlow,
                             onToggleTrails = viewModel::toggleTrails,
                             onTrailPersistenceChange = viewModel::setTrailPersistence,
+                            onToggleCrowdRepulsion = viewModel::toggleCrowdRepulsion,
+                            onCrowdThresholdChange = viewModel::setCrowdThreshold,
+                            onCrowdStrengthChange = viewModel::setCrowdStrength,
+                            onCrowdRadiusFactorChange = viewModel::setCrowdRadiusFactor,
                             onClose = viewModel::closeSheet,
                         )
                         ActiveSheet.PRESETS -> PresetsSheet(
