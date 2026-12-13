@@ -60,7 +60,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: GlyphCode-debug-apk
+          name: ParticleLife-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
 
       - name: Publish APK to GitHub Releases
@@ -69,5 +69,5 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release view latest-apk >/dev/null 2>&1 || \
-            gh release create latest-apk --title "GlyphCode APK" --notes "Latest Android APK build"
+            gh release create latest-apk --title "Particle Life APK" --notes "Latest Android APK build"
           gh release upload latest-apk app/build/outputs/apk/debug/app-debug.apk --clobber
