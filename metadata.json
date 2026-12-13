@@ -1,6 +1,6 @@
 {
-  "name": "Cool Calculator",
-  "description": "All-in-one multi-page scientific, symbolic, graphing, converter, and AI photo math solver calculator.",
+  "name": "Particle Life",
+  "description": "High-performance emergent particle life simulator with full interaction matrix rules, force curve physics, presets, and interactive touch tools.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

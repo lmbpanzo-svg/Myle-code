@@ -1,0 +1,113 @@
+package com.example
+
+import com.example.particlelife.data.ParticlePresets
+import com.example.particlelife.engine.ParticleEngine
+import com.example.particlelife.engine.RenderSnapshot
+import com.example.particlelife.model.BoundaryMode
+import com.example.particlelife.model.SimulationConfig
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.random.Random
+
+class ParticleEngineTest {
+
+    @Test
+    fun `force formula matches Tom Mohr piecewise definition`() {
+        val beta = 0.30f
+        val attraction = 0.80f
+
+        // Core repulsion zone (r < beta): negative force linear from -1 to 0
+        val coreForce = ParticleEngine.computeNormalizedForce(r = 0.15f, attraction = attraction, beta = beta)
+        assertEquals(-0.5f, coreForce, 0.001f)
+
+        // Exact boundary at beta -> 0
+        val betaBoundary = ParticleEngine.computeNormalizedForce(r = beta, attraction = attraction, beta = beta)
+        assertEquals(0f, betaBoundary, 0.001f)
+
+        // Peak at midpoint (1 + beta) / 2 -> attraction
+        val midR = (1f + beta) * 0.5f
+        val peakForce = ParticleEngine.computeNormalizedForce(r = midR, attraction = attraction, beta = beta)
+        assertEquals(attraction, peakForce, 0.001f)
+
+        // Negative attraction repels in outer zone
+        val repelPeak = ParticleEngine.computeNormalizedForce(r = midR, attraction = -0.60f, beta = beta)
+        assertEquals(-0.60f, repelPeak, 0.001f)
+
+        // Outside rMax -> 0
+        assertEquals(0f, ParticleEngine.computeNormalizedForce(r = 1.0f, attraction = 1.0f, beta = beta), 0.001f)
+        assertEquals(0f, ParticleEngine.computeNormalizedForce(r = 1.2f, attraction = 1.0f, beta = beta), 0.001f)
+    }
+
+    @Test
+    fun `all presets have valid square matrices and bounds`() {
+        ParticlePresets.all.forEach { preset ->
+            assertEquals(
+                "Preset ${preset.id} matrix size mismatch",
+                preset.speciesCount * preset.speciesCount,
+                preset.matrix.size,
+            )
+            preset.matrix.forEach { value ->
+                assertTrue("Matrix value $value out of [-1, 1]", value in -1f..1f)
+            }
+        }
+    }
+
+    @Test
+    fun `spatial grid step keeps all particles inside world bounds and stays fast`() {
+        val engine = ParticleEngine(Random(123))
+        val cfg = SimulationConfig(
+            particleCount = 1200,
+            speciesCount = 6,
+            rMax = 115f,
+            beta = 0.30f,
+            boundaryMode = BoundaryMode.WRAP,
+        )
+        engine.setWorldBounds(1000f, 1600f)
+        engine.updateConfig(cfg)
+        engine.setMatrix(List(36) { 0.4f }, 6)
+        engine.respawnParticles()
+
+        val startNs = System.nanoTime()
+        repeat(10) {
+            engine.step(0.016f)
+        }
+        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+
+        val snapshot = RenderSnapshot(ParticleEngine.MAX_PARTICLES, ParticleEngine.MAX_SPECIES)
+        engine.copyLatestSnapshot(snapshot)
+        assertEquals(1200, snapshot.totalParticles)
+        for (i in 0 until 1200) {
+            val (x, y) = engine.getParticlePosition(i)
+            assertTrue("x=$x out of wrap bounds", x in 0f..1000f)
+            assertTrue("y=$y out of wrap bounds", y in 0f..1600f)
+        }
+        assertTrue("Expected 10 steps of 1200 particles to finish rapidly, took ${elapsedMs}ms", elapsedMs < 2000L)
+    }
+
+    @Test
+    fun `bounce boundary mode keeps particles inside padded box`() {
+        val engine = ParticleEngine(Random(99))
+        val cfg = SimulationConfig(
+            particleCount = 300,
+            speciesCount = 4,
+            rMax = 100f,
+            beta = 0.25f,
+            boundaryMode = BoundaryMode.BOUNCE,
+        )
+        engine.setWorldBounds(1000f, 1200f)
+        engine.updateConfig(cfg)
+        engine.setMatrix(List(16) { -0.8f }, 4)
+        engine.respawnParticles()
+
+        repeat(20) {
+            engine.step(0.016f)
+        }
+
+        for (i in 0 until 300) {
+            val (x, y) = engine.getParticlePosition(i)
+            assertTrue("x=$x out of bounce bounds", x in 0f..1000f)
+            assertTrue("y=$y out of bounce bounds", y in 0f..1200f)
+        }
+    }
+}

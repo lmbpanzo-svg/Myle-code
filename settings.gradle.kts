@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Cool Calculator"
+rootProject.name = "Particle Life"
 
 include(":app")

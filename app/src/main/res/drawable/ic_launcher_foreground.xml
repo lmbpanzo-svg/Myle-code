@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/cool_calc_icon_fg_1796000505228"
+        android:drawable="@drawable/particle_life_icon_fg_1797144712633"
         android:gravity="center" />
 </layer-list>

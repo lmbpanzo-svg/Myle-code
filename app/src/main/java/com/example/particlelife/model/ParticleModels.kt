@@ -1,0 +1,83 @@
+package com.example.particlelife.model
+
+import androidx.compose.runtime.Immutable
+
+enum class BoundaryMode(val label: String) {
+    WRAP("Wraparound"),
+    BOUNCE("Bounce Walls"),
+}
+
+enum class SpawnPattern(val label: String) {
+    UNIFORM("Uniform"),
+    RING("Ring"),
+    CLUSTERS("Clusters"),
+    BIG_BANG("Big Bang"),
+    SPIRAL("Spiral"),
+}
+
+enum class TouchTool(val label: String) {
+    ATTRACT("Attract"),
+    REPEL("Repel"),
+    VORTEX("Vortex"),
+    PAN_ZOOM("Pan"),
+}
+
+enum class ActiveSheet {
+    NONE,
+    MATRIX,
+    PHYSICS,
+    PRESETS,
+}
+
+@Immutable
+data class SimulationConfig(
+    val particleCount: Int = 850,
+    val speciesCount: Int = 6,
+    val rMax: Float = 115f,
+    val beta: Float = 0.30f,
+    val forceFactor: Float = 12.0f,
+    val frictionHalfLife: Float = 0.045f,
+    val timeScale: Float = 1.0f,
+    val boundaryMode: BoundaryMode = BoundaryMode.WRAP,
+    val spawnPattern: SpawnPattern = SpawnPattern.UNIFORM,
+    val trailsEnabled: Boolean = true,
+    val trailPersistence: Float = 0.80f,
+    val glowEnabled: Boolean = true,
+    val particleRadius: Float = 4.2f,
+    val symmetricMatrix: Boolean = false,
+)
+
+@Immutable
+data class MatrixPreset(
+    val id: String,
+    val name: String,
+    val subtitle: String,
+    val tag: String,
+    val speciesCount: Int,
+    val particleCount: Int,
+    val rMax: Float,
+    val beta: Float,
+    val forceFactor: Float,
+    val frictionHalfLife: Float,
+    val spawnPattern: SpawnPattern,
+    val boundaryMode: BoundaryMode,
+    val symmetric: Boolean,
+    val matrix: List<Float>,
+)
+
+@Immutable
+data class ParticleLifeUiState(
+    val config: SimulationConfig = SimulationConfig(),
+    val matrix: List<Float> = emptyList(),
+    val isPlaying: Boolean = true,
+    val activeTool: TouchTool = TouchTool.ATTRACT,
+    val activeSheet: ActiveSheet = ActiveSheet.NONE,
+    val selectedCellRow: Int = 0,
+    val selectedCellCol: Int = 1,
+    val showHud: Boolean = true,
+    val fps: Int = 60,
+    val activePresetId: String? = "symbiosis",
+    val cameraZoom: Float = 1f,
+    val cameraPanX: Float = 0f,
+    val cameraPanY: Float = 0f,
+)

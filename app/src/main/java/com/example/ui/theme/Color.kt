@@ -2,35 +2,40 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Dark Precision Instrument Palette
-val DarkBackground = Color(0xFF0A1120)
-val DarkSurface = Color(0xFF111B30)
-val DarkSurfaceElevated = Color(0xFF1A2742)
-val DarkKeyDigit = Color(0xFF1E293B)
-val DarkKeyFunction = Color(0xFF152036)
-val DarkKeyOperator = Color(0xFF283548)
-val DarkTextPrimary = Color(0xFFF8FAFC)
-val DarkTextSecondary = Color(0xFF94A3B8)
-val DarkOutline = Color(0xFF26354D)
+// Bioluminescent Dark-Lab Palette
+val ObsidianVoid = Color(0xFF060A14)
+val ObsidianSurface = Color(0xFF0D1526)
+val ObsidianElevated = Color(0xFF152038)
+val ObsidianOutline = Color(0xFF223354)
 
-// Light Drafting Paper Palette
-val LightBackground = Color(0xFFF1F5F9)
-val LightSurface = Color(0xFFFFFFFF)
-val LightSurfaceElevated = Color(0xFFE2E8F0)
-val LightKeyDigit = Color(0xFFFFFFFF)
-val LightKeyFunction = Color(0xFFE8EFF7)
-val LightKeyOperator = Color(0xFFDBEAFE)
-val LightTextPrimary = Color(0xFF0F172A)
-val LightTextSecondary = Color(0xFF475569)
-val LightOutline = Color(0xFFCBD5E1)
+val LabTextPrimary = Color(0xFFF1F5F9)
+val LabTextSecondary = Color(0xFF94A3B8)
 
-// Shared Accent Tokens
-val ElectricCyan = Color(0xFF22D3EE)
-val ElectricCyanDark = Color(0xFF0284C7)
-val WarmAmber = Color(0xFFF59E0B)
-val WarmAmberDark = Color(0xFFD97706)
-val EmeraldSolve = Color(0xFF10B981)
-val EmeraldSolveDark = Color(0xFF059669)
-val CoralClear = Color(0xFFF43F5E)
-val CoralClearDark = Color(0xFFE11D48)
-val VioletGraph = Color(0xFFA855F7)
+val LabCyan = Color(0xFF22D3EE)
+val LabEmerald = Color(0xFF34D399)
+val LabCoral = Color(0xFFFB7185)
+val LabAmber = Color(0xFFFBBF24)
+val LabViolet = Color(0xFFA78BFA)
+
+// 8 Distinct Bioluminescent Particle Species Colors
+val SpeciesPalette: List<Color> = listOf(
+    Color(0xFFFF4D6D), // 0: Crimson Coral
+    Color(0xFF00E5FF), // 1: Electric Cyan
+    Color(0xFF22E58A), // 2: Bio Emerald
+    Color(0xFFFFB703), // 3: Solar Amber
+    Color(0xFFA855F7), // 4: Ion Violet
+    Color(0xFFFF5CA8), // 5: Magenta Pulse
+    Color(0xFF3B82F6), // 6: Azure Cobalt
+    Color(0xFFA3E635), // 7: Lime Neon
+)
+
+val SpeciesNames: List<String> = listOf(
+    "Coral",
+    "Cyan",
+    "Emerald",
+    "Amber",
+    "Violet",
+    "Magenta",
+    "Cobalt",
+    "Lime",
+)

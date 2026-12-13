@@ -1,0 +1,379 @@
+package com.example.particlelife.ui.components
+
+import android.graphics.Bitmap
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import com.example.particlelife.engine.ParticleEngine
+import com.example.particlelife.engine.RenderSnapshot
+import com.example.particlelife.model.BoundaryMode
+import com.example.particlelife.model.SimulationConfig
+import com.example.particlelife.model.TouchTool
+import com.example.ui.theme.LabAmber
+import com.example.ui.theme.LabCoral
+import com.example.ui.theme.LabCyan
+import com.example.ui.theme.ObsidianOutline
+import com.example.ui.theme.ObsidianVoid
+import com.example.ui.theme.SpeciesPalette
+import kotlin.math.roundToInt
+
+private class TrailBufferHolder {
+    var bitmap: Bitmap? = null
+    var canvas: android.graphics.Canvas? = null
+    var widthPx: Int = 0
+    var heightPx: Int = 0
+    var lastZoom: Float = 1f
+    var lastPanX: Float = 0f
+    var lastPanY: Float = 0f
+
+    fun ensure(canvasW: Int, canvasH: Int): android.graphics.Canvas? {
+        if (canvasW <= 0 || canvasH <= 0) return null
+        // 0.5x resolution gives soft luminous bloom and 4x lower memory bandwidth
+        val targetW = (canvasW / 2).coerceAtLeast(1)
+        val targetH = (canvasH / 2).coerceAtLeast(1)
+        if (bitmap == null || widthPx != targetW || heightPx != targetH) {
+            bitmap?.recycle()
+            val bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+            bitmap = bmp
+            canvas = android.graphics.Canvas(bmp)
+            widthPx = targetW
+            heightPx = targetH
+        }
+        return canvas
+    }
+
+    fun clear() {
+        canvas?.drawColor(android.graphics.Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+    }
+
+    fun recycle() {
+        bitmap?.recycle()
+        bitmap = null
+        canvas = null
+        widthPx = 0
+        heightPx = 0
+    }
+}
+
+@Composable
+fun ParticleCanvas(
+    engine: ParticleEngine,
+    config: SimulationConfig,
+    isPlaying: Boolean,
+    activeTool: TouchTool,
+    cameraZoom: Float,
+    cameraPanX: Float,
+    cameraPanY: Float,
+    onWorldSizeChanged: (Float, Float) -> Unit,
+    onTouchPointer: (active: Boolean, worldX: Float, worldY: Float) -> Unit,
+    onCameraChanged: (zoom: Float, panX: Float, panY: Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val uiSnapshot = remember { RenderSnapshot(ParticleEngine.MAX_PARTICLES, ParticleEngine.MAX_SPECIES) }
+    var drawTick by remember { mutableLongStateOf(0L) }
+    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+    var touchScreenPos by remember { mutableStateOf<Offset?>(null) }
+
+    val latestConfig by rememberUpdatedState(config)
+    val latestTool by rememberUpdatedState(activeTool)
+    val latestZoom by rememberUpdatedState(cameraZoom)
+    val latestPanX by rememberUpdatedState(cameraPanX)
+    val latestPanY by rememberUpdatedState(cameraPanY)
+
+    // Pre-allocated native Paints for zero-allocation batch drawPoints
+    val corePaints = remember {
+        Array(ParticleEngine.MAX_SPECIES) { idx ->
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = SpeciesPalette[idx % SpeciesPalette.size].toArgb()
+                strokeCap = Paint.Cap.ROUND
+                style = Paint.Style.STROKE
+            }
+        }
+    }
+    val glowPaints = remember {
+        Array(ParticleEngine.MAX_SPECIES) { idx ->
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = SpeciesPalette[idx % SpeciesPalette.size].copy(alpha = 0.22f).toArgb()
+                strokeCap = Paint.Cap.ROUND
+                style = Paint.Style.STROKE
+            }
+        }
+    }
+    val fadePaint = remember {
+        Paint().apply {
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+        }
+    }
+    val bitmapPaint = remember {
+        Paint(Paint.FILTER_BITMAP_FLAG)
+    }
+    val trailHolder = remember { TrailBufferHolder() }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            trailHolder.recycle()
+        }
+    }
+
+    // Drive Canvas draw invalidation cleanly on every display VSync without recomposing parent UI
+    LaunchedEffect(Unit) {
+        var lastSeenVersion = -1L
+        while (true) {
+            withFrameNanos { frameTime ->
+                val ver = engine.snapshotVersion.get()
+                if (ver != lastSeenVersion || isPlaying) {
+                    lastSeenVersion = ver
+                    drawTick = frameTime
+                }
+            }
+        }
+    }
+
+    fun screenToWorld(screenOffset: Offset): Offset {
+        val w = canvasSize.width.toFloat().coerceAtLeast(1f)
+        val h = canvasSize.height.toFloat().coerceAtLeast(1f)
+        val worldW = 1000f
+        val baseScale = w / worldW
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val wx = ((screenOffset.x - cx - latestPanX) / latestZoom + cx) / baseScale
+        val wy = ((screenOffset.y - cy - latestPanY) / latestZoom + cy) / baseScale
+        return Offset(wx, wy)
+    }
+
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            .background(ObsidianVoid)
+            .onSizeChanged { size ->
+                canvasSize = size
+                if (size.width > 0 && size.height > 0) {
+                    onWorldSizeChanged(size.width.toFloat(), size.height.toFloat())
+                }
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val firstDown = awaitFirstDown(requireUnconsumed = false)
+                    var wasMultiTouch = false
+
+                    if (latestTool != TouchTool.PAN_ZOOM) {
+                        touchScreenPos = firstDown.position
+                        val wPos = screenToWorld(firstDown.position)
+                        onTouchPointer(true, wPos.x, wPos.y)
+                    }
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pressedChanges = event.changes.filter { it.pressed }
+                        if (pressedChanges.isEmpty()) break
+
+                        if (pressedChanges.size >= 2) {
+                            if (!wasMultiTouch) {
+                                wasMultiTouch = true
+                                touchScreenPos = null
+                                onTouchPointer(false, 0f, 0f)
+                            }
+                            val zoomChange = event.calculateZoom()
+                            val panChange = event.calculatePan()
+                            if (zoomChange != 1f || panChange != Offset.Zero) {
+                                val nextZoom = (latestZoom * zoomChange).coerceIn(0.5f, 4.5f)
+                                onCameraChanged(
+                                    nextZoom,
+                                    latestPanX + panChange.x,
+                                    latestPanY + panChange.y,
+                                )
+                            }
+                            event.changes.forEach { if (it.positionChanged()) it.consume() }
+                        } else if (!wasMultiTouch) {
+                            val change: PointerInputChange = pressedChanges.first()
+                            if (latestTool == TouchTool.PAN_ZOOM) {
+                                val delta = change.position - change.previousPosition
+                                if (delta != Offset.Zero) {
+                                    onCameraChanged(
+                                        latestZoom,
+                                        latestPanX + delta.x,
+                                        latestPanY + delta.y,
+                                    )
+                                }
+                                change.consume()
+                            } else {
+                                touchScreenPos = change.position
+                                val wPos = screenToWorld(change.position)
+                                onTouchPointer(true, wPos.x, wPos.y)
+                                change.consume()
+                            }
+                        }
+                    }
+
+                    touchScreenPos = null
+                    onTouchPointer(false, 0f, 0f)
+                }
+            },
+    ) {
+        // Subscribe this DrawScope to drawTick so only Draw phase reruns
+        @Suppress("UNUSED_VARIABLE")
+        val tick = drawTick
+
+        engine.copyLatestSnapshot(uiSnapshot)
+
+        val canvasW = size.width
+        val canvasH = size.height
+        if (canvasW <= 0f || canvasH <= 0f) return@Canvas
+
+        val worldW = uiSnapshot.worldWidth.coerceAtLeast(1f)
+        val worldH = uiSnapshot.worldHeight.coerceAtLeast(1f)
+        val baseScale = canvasW / worldW
+        val cx = canvasW * 0.5f
+        val cy = canvasH * 0.5f
+
+        val radiusWorld = latestConfig.particleRadius / baseScale.coerceAtLeast(0.1f)
+        val strokeCore = (radiusWorld * 2f).coerceAtLeast(1.5f)
+        val strokeGlow = strokeCore * 2.8f
+
+        val sCount = uiSnapshot.speciesCount
+        for (s in 0 until sCount) {
+            corePaints[s].strokeWidth = strokeCore
+            glowPaints[s].strokeWidth = strokeGlow
+        }
+
+        val native = drawContext.canvas.nativeCanvas
+
+        // Optional motion trails offscreen buffer
+        if (latestConfig.trailsEnabled) {
+            val trailCanvas = trailHolder.ensure(canvasW.roundToInt(), canvasH.roundToInt())
+            val bmp = trailHolder.bitmap
+            if (trailCanvas != null && bmp != null) {
+                val cameraMoved = trailHolder.lastZoom != cameraZoom ||
+                    trailHolder.lastPanX != cameraPanX ||
+                    trailHolder.lastPanY != cameraPanY
+                if (cameraMoved) {
+                    trailHolder.clear()
+                    trailHolder.lastZoom = cameraZoom
+                    trailHolder.lastPanX = cameraPanX
+                    trailHolder.lastPanY = cameraPanY
+                }
+
+                // Fade previous trails cleanly down to transparent alpha (zero 8-bit ghosting)
+                val persistence = latestConfig.trailPersistence.coerceIn(0.4f, 0.96f)
+                val fadeAlpha = ((1f - persistence) * 255f).roundToInt().coerceIn(8, 180)
+                fadePaint.color = android.graphics.Color.argb(fadeAlpha, 0, 0, 0)
+                trailCanvas.drawRect(0f, 0f, bmp.width.toFloat(), bmp.height.toFloat(), fadePaint)
+
+                // Draw faint glowing trail stamps at 0.5x scale
+                trailCanvas.save()
+                trailCanvas.scale(0.5f, 0.5f)
+                trailCanvas.translate(cx + cameraPanX, cy + cameraPanY)
+                trailCanvas.scale(cameraZoom, cameraZoom)
+                trailCanvas.translate(-cx, -cy)
+                trailCanvas.scale(baseScale, baseScale)
+
+                for (s in 0 until sCount) {
+                    val count = uiSnapshot.speciesCounts[s]
+                    if (count > 0) {
+                        corePaints[s].alpha = 180
+                        trailCanvas.drawPoints(uiSnapshot.speciesPoints[s], 0, count * 2, corePaints[s])
+                        corePaints[s].alpha = 255
+                    }
+                }
+                trailCanvas.restore()
+
+                // Blit trail buffer onto Compose canvas
+                native.save()
+                native.scale(canvasW / bmp.width.toFloat(), canvasH / bmp.height.toFloat())
+                native.drawBitmap(bmp, 0f, 0f, bitmapPaint)
+                native.restore()
+            }
+        } else {
+            trailHolder.clear()
+        }
+
+        // Draw crisp world bounds & particles
+        native.save()
+        native.translate(cx + cameraPanX, cy + cameraPanY)
+        native.scale(cameraZoom, cameraZoom)
+        native.translate(-cx, -cy)
+        native.scale(baseScale, baseScale)
+
+        // Subtle boundary frame when zoomed/panned or in Bounce Walls mode
+        if (latestConfig.boundaryMode == BoundaryMode.BOUNCE || cameraZoom != 1f || cameraPanX != 0f || cameraPanY != 0f) {
+            drawRect(
+                color = ObsidianOutline.copy(alpha = 0.65f),
+                topLeft = Offset.Zero,
+                size = Size(worldW, worldH),
+                style = Stroke(width = 2f / baseScale),
+            )
+        }
+
+        if (latestConfig.glowEnabled) {
+            for (s in 0 until sCount) {
+                val count = uiSnapshot.speciesCounts[s]
+                if (count > 0) {
+                    native.drawPoints(uiSnapshot.speciesPoints[s], 0, count * 2, glowPaints[s])
+                }
+            }
+        }
+
+        for (s in 0 until sCount) {
+            val count = uiSnapshot.speciesCounts[s]
+            if (count > 0) {
+                native.drawPoints(uiSnapshot.speciesPoints[s], 0, count * 2, corePaints[s])
+            }
+        }
+
+        native.restore()
+
+        // Touch force field indicator ring
+        touchScreenPos?.let { pos ->
+            val ringColor = when (activeTool) {
+                TouchTool.ATTRACT -> LabCyan
+                TouchTool.REPEL -> LabCoral
+                TouchTool.VORTEX -> LabAmber
+                TouchTool.PAN_ZOOM -> Color.Transparent
+            }
+            if (ringColor != Color.Transparent) {
+                val radiusPx = engine.touchRadius * baseScale * cameraZoom
+                drawCircle(
+                    color = ringColor.copy(alpha = 0.10f),
+                    radius = radiusPx,
+                    center = pos,
+                )
+                drawCircle(
+                    color = ringColor.copy(alpha = 0.65f),
+                    radius = radiusPx,
+                    center = pos,
+                    style = Stroke(width = 2.dp.toPx()),
+                )
+            }
+        }
+    }
+}
