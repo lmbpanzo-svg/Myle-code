@@ -439,6 +439,7 @@
       <span id="telemetryText">60 FPS • 900</span>
     </div>
     <div class="top-actions">
+      <a id="downloadApkBtn" class="pill-btn active-emerald" href="https://github.com/lmbpanzo-svg/Myles-code/releases/download/latest-apk/app-debug.apk" target="_blank" rel="noopener" style="text-decoration:none; height:44px; padding:0 12px; border-radius:22px; white-space:nowrap;" title="Download Full Android App (APK)" aria-label="Download Full Android App">⬇ Full App</a>
       <button id="toggleTrailsBtn" class="icon-circle active" title="Toggle Motion Trails" aria-label="Toggle Motion Trails">✦</button>
       <button id="toggleHudBtn" class="icon-circle" title="Show/Hide HUD" aria-label="Show/Hide HUD">👁</button>
     </div>
@@ -1365,9 +1366,19 @@
         syncControlsFromState();
       };
 
+      const downloadApkBtn = document.getElementById('downloadApkBtn');
+      const host = window.location.hostname;
+      if (host.endsWith('.github.io')) {
+        const owner = host.slice(0, -'.github.io'.length);
+        const pathParts = window.location.pathname.split('/').filter(Boolean);
+        const repo = pathParts.length > 0 ? pathParts[0] : `${owner}.github.io`;
+        downloadApkBtn.href = `https://github.com/${owner}/${repo}/releases/download/latest-apk/app-debug.apk`;
+      }
+
       document.getElementById('toggleHudBtn').onclick = () => {
         state.showHud = !state.showHud;
         telemetryPill.classList.toggle('hidden-hud', !state.showHud);
+        downloadApkBtn.classList.toggle('hidden-hud', !state.showHud);
         document.getElementById('toggleTrailsBtn').classList.toggle('hidden-hud', !state.showHud);
         document.getElementById('hudBottomControls').classList.toggle('hidden-hud', !state.showHud);
         document.getElementById('toggleHudBtn').classList.toggle('active', !state.showHud);
