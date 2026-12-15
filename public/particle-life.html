@@ -505,7 +505,7 @@
         <div class="section-title">Population</div>
         <div class="slider-row">
           <div class="slider-labels"><span>Particles</span><span class="slider-val" id="valParticles">900</span></div>
-          <input type="range" id="slParticles" min="100" max="2500" step="50" value="900" />
+          <input type="range" id="slParticles" min="100" max="4000" step="50" value="900" />
         </div>
         <div class="slider-row">
           <div class="slider-labels"><span>Species (Colors)</span><span class="slider-val" id="valSpecies">6</span></div>
@@ -564,6 +564,10 @@
 
       <div class="section-card">
         <div class="section-title">Space &amp; Spawn</div>
+        <div class="slider-row">
+          <div class="slider-labels"><span>Area Size</span><span class="slider-val" id="valWorldScale">1.0x</span></div>
+          <input type="range" id="slWorldScale" min="0.5" max="3.0" step="0.1" value="1.0" />
+        </div>
         <div class="chip-row">
           <button class="pill-btn active-cyan" id="btnWrapMode">Wraparound</button>
           <button class="pill-btn" id="btnBounceMode">Bounce Walls</button>
@@ -591,6 +595,15 @@
           <input type="range" id="slTrailLen" min="0.40" max="0.95" step="0.01" value="0.80" />
         </div>
       </div>
+
+      <div class="section-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <div class="section-title" style="margin:0;">Species Colors</div>
+          <button class="pill-btn" id="btnResetSpeciesColors" style="padding:4px 10px; font-size:11px;">↺ Reset</button>
+        </div>
+        <div class="switch-sub">Tap any species swatch to pick a custom color</div>
+        <div class="chip-row" id="speciesColorPickers" style="gap:8px;"></div>
+      </div>
     </div>
 
     <!-- Presets Sheet -->
@@ -611,6 +624,7 @@
         <button class="pill-btn active-cyan" data-tool="ATTRACT">◎ Attract</button>
         <button class="pill-btn" data-tool="REPEL">≋ Repel</button>
         <button class="pill-btn" data-tool="VORTEX">🌀 Vortex</button>
+        <button class="pill-btn" data-tool="SPAWN">＋ Add</button>
         <button class="pill-btn" data-tool="PAN_ZOOM">✋ Pan</button>
         <button class="pill-btn active-cyan" id="btnResetCam" style="display:none;">⟲ 1.0x</button>
       </div>
@@ -628,12 +642,13 @@
 
   <script>
     (() => {
-      const MAX_PARTICLES = 2500;
+      const MAX_PARTICLES = 4000;
       const MAX_SPECIES = 8;
-      const SPECIES_COLORS = [
+      const DEFAULT_SPECIES_COLORS = [
         '#FF4D6D', '#00E5FF', '#22E58A', '#FFB703',
         '#A855F7', '#FF5CA8', '#3B82F6', '#A3E635',
       ];
+      let speciesColors = [...DEFAULT_SPECIES_COLORS];
       const SPECIES_NAMES = ['Coral', 'Cyan', 'Emerald', 'Amber', 'Violet', 'Magenta', 'Cobalt', 'Lime'];
       const SPAWN_PATTERNS = [
         { id: 'UNIFORM', label: 'Uniform' },
@@ -787,6 +802,7 @@
         selectedCol: 1,
         activePresetId: 'symbiosis',
         showHud: true,
+        worldScale: 1.0,
         worldW: 1000,
         worldH: 1000,
         cameraZoom: 1,
@@ -813,6 +829,8 @@
 
       // Touch / Pointer Interaction State
       const touch = { active: false, worldX: 0, worldY: 0, screenX: 0, screenY: 0, radius: 170 };
+      let nextSpawnSpecies = 0;
+      let lastSpawnTime = 0;
       const pointers = new Map();
       let lastPinchDist = null;
       let lastPanMid = null;
@@ -822,7 +840,7 @@
       const ctx = canvas.getContext('2d', { alpha: false });
       const trailCanvas = document.createElement('canvas');
       const trailCtx = trailCanvas.getContext('2d');
-      let lastTrailZoom = 1, lastTrailPanX = 0, lastTrailPanY = 0;
+      let lastTrailZoom = 1, lastTrailPanX = 0, lastTrailPanY = 0, lastTrailWorldScale = 1;
 
       function computeNormalizedForce(r, attraction, beta) {
         if (r <= 0 || r >= 1) return 0;
@@ -892,6 +910,49 @@
         }
       }
 
+      function spawnParticlesAt(wx, wy, burstCount) {
+        const current = state.particleCount;
+        if (current >= MAX_PARTICLES) return current;
+        const toAdd = Math.min(burstCount, MAX_PARTICLES - current);
+        const sCount = state.speciesCount;
+        const scale = Math.min(3.5, Math.max(0.4, state.worldScale));
+        const scatter = 26 * scale;
+        const wrap = state.boundaryMode === 'WRAP';
+        const margin = Math.max(2, state.particleRadius);
+        const w = state.worldW;
+        const h = state.worldH;
+
+        for (let k = 0; k < toAdd; k++) {
+          const idx = current + k;
+          const sp = nextSpawnSpecies % sCount;
+          nextSpawnSpecies = (nextSpawnSpecies + 1) % sCount;
+          types[idx] = sp;
+
+          const angle = Math.random() * Math.PI * 2;
+          const r = Math.sqrt(Math.random()) * scatter;
+          const rawX = wx + Math.cos(angle) * r;
+          const rawY = wy + Math.sin(angle) * r;
+
+          if (wrap) {
+            posX[idx] = wrapCoord(rawX, w);
+            posY[idx] = wrapCoord(rawY, h);
+          } else {
+            posX[idx] = Math.min(Math.max(margin, w - margin), Math.max(margin, rawX));
+            posY[idx] = Math.min(Math.max(margin, h - margin), Math.max(margin, rawY));
+          }
+          const speed = (30 + Math.random() * 55) * Math.min(2.5, Math.max(0.5, state.worldScale));
+          velX[idx] = Math.cos(angle) * speed;
+          velY[idx] = Math.sin(angle) * speed;
+          prevDensity[idx] = 0;
+          nextDensity[idx] = 0;
+        }
+
+        state.particleCount = current + toAdd;
+        document.getElementById('valParticles').textContent = state.particleCount;
+        document.getElementById('slParticles').value = state.particleCount;
+        return state.particleCount;
+      }
+
       function setMatrixValues(arr, sCount) {
         for (let i = 0; i < sCount; i++) {
           for (let j = 0; j < sCount; j++) {
@@ -930,7 +991,7 @@
         const invCrowdThresh = 1 / crowdThresh;
         const crowdStrength = state.crowdStrength;
 
-        const touchOn = touch.active && state.activeTool !== 'PAN_ZOOM';
+        const touchOn = touch.active && state.activeTool !== 'PAN_ZOOM' && state.activeTool !== 'SPAWN';
         const tX = touch.worldX, tY = touch.worldY, tR = touch.radius, tRSq = tR * tR;
 
         for (let step = 0; step < subSteps; step++) {
@@ -1086,8 +1147,9 @@
         trailCanvas.width = Math.max(1, Math.floor(canvas.width * 0.5));
         trailCanvas.height = Math.max(1, Math.floor(canvas.height * 0.5));
         const oldW = state.worldW, oldH = state.worldH;
-        const newW = 1000;
-        const newH = Math.min(3000, Math.max(400, 1000 * (h / Math.max(1, w))));
+        const newW = 1000 * state.worldScale;
+        const aspect = Math.min(3.0, Math.max(0.4, h / Math.max(1, w)));
+        const newH = newW * aspect;
         if (Math.abs(oldW - newW) > 0.5 || Math.abs(oldH - newH) > 0.5) {
           const sx = newW / oldW, sy = newH / oldH;
           for (let i = 0; i < state.particleCount; i++) {
@@ -1097,6 +1159,7 @@
           state.worldW = newW;
           state.worldH = newH;
         }
+        touch.radius = 170 * state.worldScale;
       }
 
       function render() {
@@ -1120,14 +1183,21 @@
         ctx.fillStyle = '#060A14';
         ctx.fillRect(0, 0, cw, ch);
 
-        const worldR = (state.particleRadius * Math.min(window.devicePixelRatio || 1, 2)) / baseScale;
+        const effectiveRadius = state.particleRadius / Math.min(1.55, Math.max(0.75, Math.sqrt(state.worldScale)));
+        const worldR = (effectiveRadius * Math.min(window.devicePixelRatio || 1, 2)) / baseScale;
 
         if (state.trailsEnabled) {
-          if (lastTrailZoom !== state.cameraZoom || lastTrailPanX !== state.cameraPanX || lastTrailPanY !== state.cameraPanY) {
+          if (
+            lastTrailZoom !== state.cameraZoom ||
+            lastTrailPanX !== state.cameraPanX ||
+            lastTrailPanY !== state.cameraPanY ||
+            lastTrailWorldScale !== state.worldScale
+          ) {
             trailCtx.clearRect(0, 0, trailCanvas.width, trailCanvas.height);
             lastTrailZoom = state.cameraZoom;
             lastTrailPanX = state.cameraPanX;
             lastTrailPanY = state.cameraPanY;
+            lastTrailWorldScale = state.worldScale;
           }
           trailCtx.save();
           trailCtx.globalCompositeOperation = 'destination-out';
@@ -1145,7 +1215,7 @@
           for (let s = 0; s < sCount; s++) {
             const count = speciesCounts[s];
             if (!count) continue;
-            trailCtx.fillStyle = SPECIES_COLORS[s];
+            trailCtx.fillStyle = speciesColors[s];
             trailCtx.beginPath();
             const bx = speciesBucketsX[s], by = speciesBucketsY[s];
             for (let k = 0; k < count; k++) {
@@ -1180,7 +1250,7 @@
           for (let s = 0; s < sCount; s++) {
             const count = speciesCounts[s];
             if (!count) continue;
-            ctx.fillStyle = SPECIES_COLORS[s];
+            ctx.fillStyle = speciesColors[s];
             ctx.beginPath();
             const bx = speciesBucketsX[s], by = speciesBucketsY[s];
             for (let k = 0; k < count; k++) {
@@ -1196,7 +1266,7 @@
         for (let s = 0; s < sCount; s++) {
           const count = speciesCounts[s];
           if (!count) continue;
-          ctx.fillStyle = SPECIES_COLORS[s];
+          ctx.fillStyle = speciesColors[s];
           ctx.beginPath();
           const bx = speciesBucketsX[s], by = speciesBucketsY[s];
           for (let k = 0; k < count; k++) {
@@ -1210,8 +1280,16 @@
 
         if (touch.active && state.activeTool !== 'PAN_ZOOM') {
           const dpr = Math.min(window.devicePixelRatio || 1, 2);
-          const ringColor = state.activeTool === 'ATTRACT' ? '34,211,238' : state.activeTool === 'REPEL' ? '251,113,133' : '251,191,36';
-          const rad = touch.radius * baseScale * state.cameraZoom;
+          const ringColor = state.activeTool === 'ATTRACT'
+            ? '34,211,238'
+            : state.activeTool === 'REPEL'
+              ? '251,113,133'
+              : state.activeTool === 'SPAWN'
+                ? '52,211,153'
+                : '251,191,36';
+          const rad = state.activeTool === 'SPAWN'
+            ? Math.max(18 * dpr, 34 * state.worldScale * baseScale * state.cameraZoom)
+            : touch.radius * baseScale * state.cameraZoom;
           ctx.save();
           ctx.fillStyle = `rgba(${ringColor},0.10)`;
           ctx.strokeStyle = `rgba(${ringColor},0.65)`;
@@ -1249,6 +1327,10 @@
             touch.active = true;
             touch.worldX = w.x; touch.worldY = w.y;
             touch.screenX = e.clientX; touch.screenY = e.clientY;
+            if (state.activeTool === 'SPAWN') {
+              spawnParticlesAt(w.x, w.y, 10);
+              lastSpawnTime = performance.now();
+            }
           }
         } else {
           touch.active = false;
@@ -1324,7 +1406,7 @@
         for (let s = 0; s < Math.min(6, state.speciesCount); s++) {
           const d = document.createElement('div');
           d.className = 'species-dot';
-          d.style.background = SPECIES_COLORS[s];
+          d.style.background = speciesColors[s];
           speciesDots.appendChild(d);
         }
       }
@@ -1393,7 +1475,8 @@
               b.classList.add(
                 state.activeTool === 'ATTRACT' ? 'active-cyan'
                 : state.activeTool === 'REPEL' ? 'active-coral'
-                : state.activeTool === 'VORTEX' ? 'active-amber' : 'active-emerald'
+                : state.activeTool === 'VORTEX' ? 'active-amber'
+                : state.activeTool === 'SPAWN' ? 'active-emerald' : 'active-cyan'
               );
             }
           });
@@ -1414,14 +1497,14 @@
         for (let c = 0; c < s; c++) {
           const dot = document.createElement('div');
           dot.style.width = '14px'; dot.style.height = '14px'; dot.style.borderRadius = '50%';
-          dot.style.background = SPECIES_COLORS[c];
+          dot.style.background = speciesColors[c];
           grid.appendChild(dot);
         }
 
         for (let r = 0; r < s; r++) {
           const rDot = document.createElement('div');
           rDot.style.width = '14px'; rDot.style.height = '14px'; rDot.style.borderRadius = '50%';
-          rDot.style.background = SPECIES_COLORS[r];
+          rDot.style.background = speciesColors[r];
           grid.appendChild(rDot);
 
           for (let c = 0; c < s; c++) {
@@ -1444,7 +1527,9 @@
         const r = Math.min(state.selectedRow, s - 1);
         const c = Math.min(state.selectedCol, s - 1);
         const selVal = matrix[r * MAX_SPECIES + c];
-        document.getElementById('selectedPairLabel').textContent = `${SPECIES_NAMES[r]} → ${SPECIES_NAMES[c]}`;
+        const rName = speciesColors[r].toUpperCase() === DEFAULT_SPECIES_COLORS[r].toUpperCase() ? SPECIES_NAMES[r] : `S${r + 1}`;
+        const cName = speciesColors[c].toUpperCase() === DEFAULT_SPECIES_COLORS[c].toUpperCase() ? SPECIES_NAMES[c] : `S${c + 1}`;
+        document.getElementById('selectedPairLabel').textContent = `${rName} → ${cName}`;
         const valEl = document.getElementById('selectedPairVal');
         valEl.textContent = (selVal >= 0 ? '+' : '') + selVal.toFixed(2);
         valEl.style.color = selVal > 0.05 ? '#34D399' : selVal < -0.05 ? '#FB7185' : '#94A3B8';
@@ -1557,12 +1642,59 @@
       document.getElementById('slCrowdThresh').oninput = (e) => { state.crowdThreshold = parseInt(e.target.value, 10); syncControlsFromState(); };
       document.getElementById('slCrowdStrength').oninput = (e) => { state.crowdStrength = parseFloat(e.target.value); syncControlsFromState(); };
       document.getElementById('slCrowdRadius').oninput = (e) => { state.crowdRadiusFactor = parseFloat(e.target.value); syncControlsFromState(); };
+      document.getElementById('slWorldScale').oninput = (e) => {
+        state.worldScale = Math.round(parseFloat(e.target.value) * 10) / 10;
+        resizeCanvas();
+        syncControlsFromState();
+      };
       document.getElementById('btnWrapMode').onclick = () => { state.boundaryMode = 'WRAP'; syncControlsFromState(); };
       document.getElementById('btnBounceMode').onclick = () => { state.boundaryMode = 'BOUNCE'; syncControlsFromState(); };
       document.getElementById('slRadius').oninput = (e) => { state.particleRadius = parseFloat(e.target.value); syncControlsFromState(); };
       document.getElementById('chkGlow').onchange = (e) => { state.glowEnabled = e.target.checked; };
       document.getElementById('chkTrails').onchange = (e) => { state.trailsEnabled = e.target.checked; syncControlsFromState(); };
       document.getElementById('slTrailLen').oninput = (e) => { state.trailPersistence = parseFloat(e.target.value); syncControlsFromState(); };
+      document.getElementById('btnResetSpeciesColors').onclick = () => {
+        speciesColors = [...DEFAULT_SPECIES_COLORS];
+        refreshSpeciesDots();
+        renderSpeciesColorPickers();
+        renderPresetsList();
+        if (state.activeSheet === 'MATRIX') renderMatrixEditor();
+      };
+
+      function renderSpeciesColorPickers() {
+        const container = document.getElementById('speciesColorPickers');
+        container.innerHTML = '';
+        for (let s = 0; s < state.speciesCount; s++) {
+          const wrap = document.createElement('label');
+          wrap.className = 'pill-btn';
+          wrap.style.padding = '5px 9px';
+          wrap.style.gap = '6px';
+          wrap.title = `Customize Species ${s + 1} color`;
+
+          const input = document.createElement('input');
+          input.type = 'color';
+          input.value = speciesColors[s];
+          input.style.width = '22px';
+          input.style.height = '22px';
+          input.style.border = 'none';
+          input.style.padding = '0';
+          input.style.background = 'transparent';
+          input.style.cursor = 'pointer';
+          input.oninput = (e) => {
+            speciesColors[s] = e.target.value;
+            refreshSpeciesDots();
+            renderPresetsList();
+            if (state.activeSheet === 'MATRIX') renderMatrixEditor();
+          };
+
+          const lbl = document.createElement('span');
+          lbl.textContent = `S${s + 1}`;
+
+          wrap.appendChild(input);
+          wrap.appendChild(lbl);
+          container.appendChild(wrap);
+        }
+      }
 
       function syncControlsFromState() {
         document.getElementById('valParticles').textContent = state.particleCount;
@@ -1592,6 +1724,8 @@
         document.getElementById('chkSymmetry').checked = state.symmetricMatrix;
         document.getElementById('symmetrySubtitle').textContent = state.symmetricMatrix
           ? 'Mutual forces (stable clusters)' : 'Asymmetric forces enable chasing & self-propulsion';
+        document.getElementById('valWorldScale').textContent = `${state.worldScale.toFixed(1)}x`;
+        document.getElementById('slWorldScale').value = state.worldScale;
         document.getElementById('btnWrapMode').className = 'pill-btn' + (state.boundaryMode === 'WRAP' ? ' active-cyan' : '');
         document.getElementById('btnBounceMode').className = 'pill-btn' + (state.boundaryMode === 'BOUNCE' ? ' active-cyan' : '');
 
@@ -1604,6 +1738,7 @@
         document.getElementById('valTrailLen').textContent = `${Math.round(state.trailPersistence * 100)}%`;
         document.getElementById('slTrailLen').value = state.trailPersistence;
         renderSpawnChips();
+        renderSpeciesColorPickers();
       }
 
       function renderSpawnChips() {
@@ -1650,7 +1785,7 @@
           card.className = 'preset-card' + (state.activePresetId === p.id ? ' active' : '');
           card.onclick = () => applyPreset(p);
           const dots = Array.from({ length: p.speciesCount }, (_, s) =>
-            `<span style="width:9px;height:9px;border-radius:50%;background:${SPECIES_COLORS[s]};display:inline-block;"></span>`
+            `<span style="width:9px;height:9px;border-radius:50%;background:${speciesColors[s]};display:inline-block;"></span>`
           ).join('');
           card.innerHTML = `
             <div class="preset-top">
@@ -1681,6 +1816,10 @@
       function loop(now) {
         const dt = (now - lastTime) / 1000;
         lastTime = now;
+        if (touch.active && state.activeTool === 'SPAWN' && now - lastSpawnTime >= 55) {
+          spawnParticlesAt(touch.worldX, touch.worldY, 4);
+          lastSpawnTime = now;
+        }
         if (state.isPlaying) {
           stepPhysics(dt);
           frameCount++;

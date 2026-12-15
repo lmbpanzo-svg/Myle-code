@@ -1,6 +1,8 @@
 package com.example.particlelife.model
 
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.Color
+import com.example.ui.theme.SpeciesPalette
 
 enum class BoundaryMode(val label: String) {
     WRAP("Wraparound"),
@@ -19,6 +21,7 @@ enum class TouchTool(val label: String) {
     ATTRACT("Attract"),
     REPEL("Repel"),
     VORTEX("Vortex"),
+    SPAWN("Add"),
     PAN_ZOOM("Pan"),
 }
 
@@ -49,6 +52,7 @@ data class SimulationConfig(
     val crowdThreshold: Int = 18,
     val crowdStrength: Float = 1.6f,
     val crowdRadiusFactor: Float = 0.65f,
+    val worldScale: Float = 1.0f,
 )
 
 @Immutable
@@ -73,6 +77,7 @@ data class MatrixPreset(
 data class ParticleLifeUiState(
     val config: SimulationConfig = SimulationConfig(),
     val matrix: List<Float> = emptyList(),
+    val speciesColors: List<Color> = SpeciesPalette,
     val isPlaying: Boolean = true,
     val activeTool: TouchTool = TouchTool.ATTRACT,
     val activeSheet: ActiveSheet = ActiveSheet.NONE,

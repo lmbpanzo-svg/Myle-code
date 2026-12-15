@@ -2,15 +2,19 @@ package com.example.particlelife.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -28,10 +32,18 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -47,14 +59,19 @@ import com.example.ui.theme.LabTextSecondary
 import com.example.ui.theme.ObsidianElevated
 import com.example.ui.theme.ObsidianOutline
 import com.example.ui.theme.ObsidianVoid
+import com.example.ui.theme.SpeciesNames
+import com.example.ui.theme.SpeciesPalette
 import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
 fun PhysicsControlSheet(
     config: SimulationConfig,
+    speciesColors: List<Color>,
     onParticleCountChange: (Int) -> Unit,
     onSpeciesCountChange: (Int) -> Unit,
+    onSpeciesColorChange: (Int, Color) -> Unit,
+    onResetSpeciesColors: () -> Unit,
     onRMaxChange: (Float) -> Unit,
     onBetaChange: (Float) -> Unit,
     onForceFactorChange: (Float) -> Unit,
@@ -70,6 +87,7 @@ fun PhysicsControlSheet(
     onCrowdThresholdChange: (Int) -> Unit,
     onCrowdStrengthChange: (Float) -> Unit,
     onCrowdRadiusFactorChange: (Float) -> Unit,
+    onWorldScaleChange: (Float) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -115,7 +133,7 @@ fun PhysicsControlSheet(
                 label = "Particles",
                 valueText = "${config.particleCount}",
                 value = config.particleCount.toFloat(),
-                range = 100f..2500f,
+                range = 100f..4000f,
                 onValueChange = { onParticleCountChange(it.roundToInt()) },
                 testTag = "slider_particle_count",
             )
@@ -233,6 +251,14 @@ fun PhysicsControlSheet(
 
         // Boundary & Spawn Section
         SectionCard(title = "Space & Spawn") {
+            LabeledSlider(
+                label = "Area Size",
+                valueText = String.format(Locale.US, "%.1fx", config.worldScale),
+                value = config.worldScale,
+                range = 0.5f..3.0f,
+                onValueChange = onWorldScaleChange,
+                testTag = "slider_world_scale",
+            )
             Text(
                 text = "Boundary Condition",
                 style = MaterialTheme.typography.bodySmall,
@@ -370,7 +396,213 @@ fun PhysicsControlSheet(
             }
         }
 
+        // Species Color Customizer Section
+        SpeciesColorSection(
+            speciesCount = config.speciesCount,
+            speciesColors = speciesColors,
+            onSpeciesColorChange = onSpeciesColorChange,
+            onResetSpeciesColors = onResetSpeciesColors,
+        )
+
         Spacer(modifier = Modifier.height(6.dp))
+    }
+}
+
+private val QuickColorSwatches = listOf(
+    Color(0xFFFF4D6D), // Coral
+    Color(0xFFFF6B35), // Ember Orange
+    Color(0xFFFFB703), // Solar Amber
+    Color(0xFFFDE047), // Electric Yellow
+    Color(0xFFA3E635), // Lime Neon
+    Color(0xFF22E58A), // Bio Emerald
+    Color(0xFF14B8A6), // Teal
+    Color(0xFF00E5FF), // Electric Cyan
+    Color(0xFF3B82F6), // Azure Cobalt
+    Color(0xFFA855F7), // Ion Violet
+    Color(0xFFFF5CA8), // Magenta Pulse
+    Color(0xFFF8FAFC), // Starlight White
+)
+
+@Composable
+private fun SpeciesColorSection(
+    speciesCount: Int,
+    speciesColors: List<Color>,
+    onSpeciesColorChange: (Int, Color) -> Unit,
+    onResetSpeciesColors: () -> Unit,
+) {
+    var selectedSpecies by remember { mutableIntStateOf(0) }
+    val safeIndex = selectedSpecies.coerceIn(0, (speciesCount - 1).coerceAtLeast(0))
+    val currentColor = speciesColors.getOrElse(safeIndex) { SpeciesPalette[safeIndex % SpeciesPalette.size] }
+
+    val hsv = remember(currentColor) {
+        FloatArray(3).also { android.graphics.Color.colorToHSV(currentColor.toArgb(), it) }
+    }
+    val hexLabel = remember(currentColor) {
+        String.format(Locale.US, "#%06X", currentColor.toArgb() and 0xFFFFFF)
+    }
+
+    SectionCard(title = "Species Colors") {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Tap a species to customize its color",
+                style = MaterialTheme.typography.bodySmall,
+                color = LabTextSecondary,
+            )
+            TextButton(
+                onClick = onResetSpeciesColors,
+                modifier = Modifier.testTag("reset_species_colors_button"),
+            ) {
+                Text(
+                    text = "Reset",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = LabCyan,
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (s in 0 until speciesCount) {
+                val c = speciesColors.getOrElse(s) { SpeciesPalette[s % SpeciesPalette.size] }
+                val isSelected = s == safeIndex
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(if (isSelected) ObsidianVoid else Color.Transparent)
+                        .border(
+                            width = if (isSelected) 2.dp else 1.dp,
+                            color = if (isSelected) LabCyan else ObsidianOutline,
+                            shape = CircleShape,
+                        )
+                        .clickable { selectedSpecies = s }
+                        .padding(5.dp)
+                        .testTag("select_species_color_$s"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(c),
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(currentColor)
+                        .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape),
+                )
+                val baseName = SpeciesNames.getOrElse(safeIndex) { "Species ${safeIndex + 1}" }
+                val title = if (currentColor == SpeciesPalette.getOrNull(safeIndex)) {
+                    "Species ${safeIndex + 1} ($baseName)"
+                } else {
+                    "Species ${safeIndex + 1}"
+                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LabTextPrimary,
+                )
+            }
+            Text(
+                text = hexLabel,
+                style = MaterialTheme.typography.labelMedium,
+                color = LabCyan,
+            )
+        }
+
+        // Quick Swatch Strip
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            QuickColorSwatches.forEachIndexed { idx, swatch ->
+                val isMatch = currentColor.toArgb() == swatch.toArgb()
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(swatch)
+                        .border(
+                            width = if (isMatch) 2.5.dp else 1.dp,
+                            color = if (isMatch) Color.White else ObsidianOutline,
+                            shape = CircleShape,
+                        )
+                        .clickable { onSpeciesColorChange(safeIndex, swatch) }
+                        .testTag("color_swatch_$idx"),
+                )
+            }
+        }
+
+        // Fine HSV Adjustment Sliders
+        LabeledSlider(
+            label = "Hue",
+            valueText = "${hsv[0].roundToInt()}°",
+            value = hsv[0],
+            range = 0f..360f,
+            onValueChange = { newHue ->
+                val sat = hsv[1].coerceAtLeast(0.15f)
+                val valB = hsv[2].coerceAtLeast(0.20f)
+                onSpeciesColorChange(
+                    safeIndex,
+                    Color(android.graphics.Color.HSVToColor(floatArrayOf(newHue.coerceIn(0f, 360f), sat, valB))),
+                )
+            },
+            testTag = "slider_species_hue",
+        )
+        LabeledSlider(
+            label = "Saturation",
+            valueText = "${(hsv[1] * 100f).roundToInt()}%",
+            value = hsv[1],
+            range = 0f..1f,
+            onValueChange = { newSat ->
+                onSpeciesColorChange(
+                    safeIndex,
+                    Color(android.graphics.Color.HSVToColor(floatArrayOf(hsv[0], newSat.coerceIn(0f, 1f), hsv[2]))),
+                )
+            },
+            testTag = "slider_species_saturation",
+        )
+        LabeledSlider(
+            label = "Brightness",
+            valueText = "${(hsv[2] * 100f).roundToInt()}%",
+            value = hsv[2],
+            range = 0.2f..1f,
+            onValueChange = { newVal ->
+                onSpeciesColorChange(
+                    safeIndex,
+                    Color(android.graphics.Color.HSVToColor(floatArrayOf(hsv[0], hsv[1], newVal.coerceIn(0.2f, 1f)))),
+                )
+            },
+            testTag = "slider_species_brightness",
+        )
     }
 }
 

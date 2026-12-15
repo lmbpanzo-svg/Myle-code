@@ -35,7 +35,7 @@ class ParticleEngine(
     private val random: Random = Random.Default,
 ) {
     companion object {
-        const val MAX_PARTICLES = 2500
+        const val MAX_PARTICLES = 4000
         const val MAX_SPECIES = 8
         private const val PARALLEL_THRESHOLD = 450
 
@@ -77,6 +77,7 @@ class ParticleEngine(
     private var worldW: Float = 1000f
     private var worldH: Float = 1600f
     private var particleCount: Int = config.particleCount
+    private var nextSpawnSpecies: Int = 0
 
     // Touch force state (updated from UI thread)
     @Volatile var touchActive: Boolean = false
@@ -159,6 +160,47 @@ class ParticleEngine(
             spawnSingleParticle(i, pattern, s)
         }
         publishSnapshot()
+    }
+
+    @Synchronized
+    fun spawnParticlesAt(worldX: Float, worldY: Float, burstCount: Int): Int {
+        val current = particleCount
+        if (current >= MAX_PARTICLES) return current
+        val toAdd = burstCount.coerceIn(1, MAX_PARTICLES - current)
+        val sCount = config.speciesCount.coerceIn(2, MAX_SPECIES)
+        val scatter = 26f * config.worldScale.coerceIn(0.4f, 3.5f)
+        val wrap = config.boundaryMode == BoundaryMode.WRAP
+        val margin = config.particleRadius.coerceAtLeast(2f)
+
+        for (k in 0 until toAdd) {
+            val idx = current + k
+            val species = nextSpawnSpecies % sCount
+            nextSpawnSpecies = (nextSpawnSpecies + 1) % sCount
+            types[idx] = species
+
+            val angle = random.nextFloat() * (2f * PI.toFloat())
+            val r = sqrt(random.nextFloat()) * scatter
+            val rawX = worldX + cos(angle) * r
+            val rawY = worldY + sin(angle) * r
+
+            if (wrap) {
+                posX[idx] = wrapCoord(rawX, worldW)
+                posY[idx] = wrapCoord(rawY, worldH)
+            } else {
+                posX[idx] = rawX.coerceIn(margin, (worldW - margin).coerceAtLeast(margin))
+                posY[idx] = rawY.coerceIn(margin, (worldH - margin).coerceAtLeast(margin))
+            }
+            val speed = (30f + random.nextFloat() * 55f) * config.worldScale.coerceIn(0.5f, 2.5f)
+            velX[idx] = cos(angle) * speed
+            velY[idx] = sin(angle) * speed
+            prevDensity[idx] = 0
+            nextDensity[idx] = 0
+        }
+
+        particleCount = current + toAdd
+        config = config.copy(particleCount = particleCount)
+        publishSnapshot()
+        return particleCount
     }
 
     private fun spawnSingleParticle(index: Int, pattern: SpawnPattern, speciesCount: Int) {
@@ -350,7 +392,7 @@ class ParticleEngine(
             w = w,
             h = h,
             speciesCount = config.speciesCount.coerceIn(2, MAX_SPECIES),
-            activeTouch = touchActive && touchTool != TouchTool.PAN_ZOOM,
+            activeTouch = touchActive && touchTool != TouchTool.PAN_ZOOM && touchTool != TouchTool.SPAWN,
             tX = touchWorldX,
             tY = touchWorldY,
             tTool = touchTool,
@@ -569,7 +611,8 @@ class ParticleEngine(
                             ax += (-uy * strength * 1.2f) + (ux * strength * 0.25f)
                             ay += (ux * strength * 1.2f) + (uy * strength * 0.25f)
                         }
-                        TouchTool.PAN_ZOOM -> Unit
+                        TouchTool.PAN_ZOOM,
+                        TouchTool.SPAWN -> Unit
                     }
                 }
             }

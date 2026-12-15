@@ -1,5 +1,6 @@
 package com.example.particlelife.ui
 
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.particlelife.data.ParticlePresets
@@ -12,6 +13,7 @@ import com.example.particlelife.model.ParticleLifeUiState
 import com.example.particlelife.model.SimulationConfig
 import com.example.particlelife.model.SpawnPattern
 import com.example.particlelife.model.TouchTool
+import com.example.ui.theme.SpeciesPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +31,9 @@ class ParticleViewModel : ViewModel() {
     private val _uiState = MutableStateFlow(ParticleLifeUiState())
     val uiState: StateFlow<ParticleLifeUiState> = _uiState.asStateFlow()
 
+    private var viewportWidthPx: Float = 1000f
+    private var viewportHeightPx: Float = 1600f
+
     init {
         // Initialize with Symbiosis preset
         applyPreset(ParticlePresets.all.first())
@@ -39,9 +44,21 @@ class ParticleViewModel : ViewModel() {
         viewModelScope.launch(Dispatchers.Default) {
             var lastTimeNs = System.nanoTime()
             var fpsWindowStartNs = lastTimeNs
+            var lastSpawnNs = 0L
             var frameCounter = 0
 
             while (isActive) {
+                val nowNs = System.nanoTime()
+                if (engine.touchActive && engine.touchTool == TouchTool.SPAWN && nowNs - lastSpawnNs >= 55_000_000L) {
+                    lastSpawnNs = nowNs
+                    val newCount = engine.spawnParticlesAt(engine.touchWorldX, engine.touchWorldY, 4)
+                    _uiState.update { state ->
+                        if (state.config.particleCount != newCount) {
+                            state.copy(config = state.config.copy(particleCount = newCount))
+                        } else state
+                    }
+                }
+
                 val playing = _uiState.value.isPlaying
                 if (!playing) {
                     delay(40L)
@@ -51,7 +68,6 @@ class ParticleViewModel : ViewModel() {
                     continue
                 }
 
-                val nowNs = System.nanoTime()
                 val elapsedSec = ((nowNs - lastTimeNs) / 1_000_000_000f).coerceIn(0.001f, 0.033f)
                 lastTimeNs = nowNs
 
@@ -81,11 +97,19 @@ class ParticleViewModel : ViewModel() {
 
     fun onWorldSizeChanged(width: Float, height: Float) {
         if (width > 0f && height > 0f) {
-            // Normalize world width to 1000 units for consistent physics across screen densities
-            val normalizedW = 1000f
-            val normalizedH = (1000f * (height / width)).coerceIn(400f, 3000f)
-            engine.setWorldBounds(normalizedW, normalizedH)
+            viewportWidthPx = width
+            viewportHeightPx = height
+            applyWorldBounds(_uiState.value.config.worldScale)
         }
+    }
+
+    private fun applyWorldBounds(worldScale: Float) {
+        val safeScale = worldScale.coerceIn(0.5f, 3.0f)
+        val normalizedW = 1000f * safeScale
+        val aspect = (viewportHeightPx / viewportWidthPx.coerceAtLeast(1f)).coerceIn(0.4f, 3.0f)
+        val normalizedH = normalizedW * aspect
+        engine.touchRadius = 170f * safeScale
+        engine.setWorldBounds(normalizedW, normalizedH)
     }
 
     fun togglePlayPause() {
@@ -116,6 +140,15 @@ class ParticleViewModel : ViewModel() {
         engine.touchWorldX = worldX
         engine.touchWorldY = worldY
         engine.touchActive = active
+    }
+
+    fun spawnParticlesAt(worldX: Float, worldY: Float, burstCount: Int = 10) {
+        val newCount = engine.spawnParticlesAt(worldX, worldY, burstCount)
+        _uiState.update { state ->
+            if (state.config.particleCount != newCount) {
+                state.copy(config = state.config.copy(particleCount = newCount))
+            } else state
+        }
     }
 
     fun updateCamera(zoom: Float, panX: Float, panY: Float) {
@@ -312,6 +345,25 @@ class ParticleViewModel : ViewModel() {
 
     fun setCrowdRadiusFactor(factor: Float) {
         updateConfig { it.copy(crowdRadiusFactor = factor.coerceIn(0.25f, 1.0f)) }
+    }
+
+    fun setWorldScale(scale: Float) {
+        val clamped = ((scale * 10f).roundToInt() / 10f).coerceIn(0.5f, 3.0f)
+        updateConfig { it.copy(worldScale = clamped) }
+        applyWorldBounds(clamped)
+    }
+
+    fun setSpeciesColor(speciesIndex: Int, color: Color) {
+        _uiState.update { state ->
+            if (speciesIndex !in state.speciesColors.indices) return@update state
+            val updated = state.speciesColors.toMutableList()
+            updated[speciesIndex] = color
+            state.copy(speciesColors = updated)
+        }
+    }
+
+    fun resetSpeciesColors() {
+        _uiState.update { it.copy(speciesColors = SpeciesPalette) }
     }
 
     private fun updateConfig(transform: (SimulationConfig) -> SimulationConfig) {

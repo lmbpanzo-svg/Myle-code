@@ -42,10 +42,12 @@ import com.example.particlelife.model.TouchTool
 import com.example.ui.theme.LabAmber
 import com.example.ui.theme.LabCoral
 import com.example.ui.theme.LabCyan
+import com.example.ui.theme.LabEmerald
 import com.example.ui.theme.ObsidianOutline
 import com.example.ui.theme.ObsidianVoid
 import com.example.ui.theme.SpeciesPalette
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 private class TrailBufferHolder {
     var bitmap: Bitmap? = null
@@ -55,6 +57,7 @@ private class TrailBufferHolder {
     var lastZoom: Float = 1f
     var lastPanX: Float = 0f
     var lastPanY: Float = 0f
+    var lastWorldScale: Float = 1f
 
     fun ensure(canvasW: Int, canvasH: Int): android.graphics.Canvas? {
         if (canvasW <= 0 || canvasH <= 0) return null
@@ -89,6 +92,7 @@ private class TrailBufferHolder {
 fun ParticleCanvas(
     engine: ParticleEngine,
     config: SimulationConfig,
+    speciesColors: List<Color>,
     isPlaying: Boolean,
     activeTool: TouchTool,
     cameraZoom: Float,
@@ -96,6 +100,7 @@ fun ParticleCanvas(
     cameraPanY: Float,
     onWorldSizeChanged: (Float, Float) -> Unit,
     onTouchPointer: (active: Boolean, worldX: Float, worldY: Float) -> Unit,
+    onSpawnAt: (worldX: Float, worldY: Float) -> Unit,
     onCameraChanged: (zoom: Float, panX: Float, panY: Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -139,6 +144,15 @@ fun ParticleCanvas(
     }
     val trailHolder = remember { TrailBufferHolder() }
 
+    LaunchedEffect(speciesColors) {
+        for (idx in 0 until ParticleEngine.MAX_SPECIES) {
+            val c = speciesColors.getOrElse(idx) { SpeciesPalette[idx % SpeciesPalette.size] }
+            corePaints[idx].color = c.toArgb()
+            glowPaints[idx].color = c.copy(alpha = 0.22f).toArgb()
+        }
+        drawTick = System.nanoTime()
+    }
+
     DisposableEffect(Unit) {
         onDispose {
             trailHolder.recycle()
@@ -162,7 +176,7 @@ fun ParticleCanvas(
     fun screenToWorld(screenOffset: Offset): Offset {
         val w = canvasSize.width.toFloat().coerceAtLeast(1f)
         val h = canvasSize.height.toFloat().coerceAtLeast(1f)
-        val worldW = 1000f
+        val worldW = 1000f * latestConfig.worldScale.coerceIn(0.5f, 3.0f)
         val baseScale = w / worldW
         val cx = w * 0.5f
         val cy = h * 0.5f
@@ -190,6 +204,9 @@ fun ParticleCanvas(
                         touchScreenPos = firstDown.position
                         val wPos = screenToWorld(firstDown.position)
                         onTouchPointer(true, wPos.x, wPos.y)
+                        if (latestTool == TouchTool.SPAWN) {
+                            onSpawnAt(wPos.x, wPos.y)
+                        }
                     }
 
                     while (true) {
@@ -256,7 +273,8 @@ fun ParticleCanvas(
         val cx = canvasW * 0.5f
         val cy = canvasH * 0.5f
 
-        val radiusWorld = latestConfig.particleRadius / baseScale.coerceAtLeast(0.1f)
+        val effectiveRadius = latestConfig.particleRadius / sqrt(latestConfig.worldScale).coerceIn(0.75f, 1.55f)
+        val radiusWorld = effectiveRadius / baseScale.coerceAtLeast(0.1f)
         val strokeCore = (radiusWorld * 2f).coerceAtLeast(1.5f)
         val strokeGlow = strokeCore * 2.8f
 
@@ -275,12 +293,14 @@ fun ParticleCanvas(
             if (trailCanvas != null && bmp != null) {
                 val cameraMoved = trailHolder.lastZoom != cameraZoom ||
                     trailHolder.lastPanX != cameraPanX ||
-                    trailHolder.lastPanY != cameraPanY
+                    trailHolder.lastPanY != cameraPanY ||
+                    trailHolder.lastWorldScale != latestConfig.worldScale
                 if (cameraMoved) {
                     trailHolder.clear()
                     trailHolder.lastZoom = cameraZoom
                     trailHolder.lastPanX = cameraPanX
                     trailHolder.lastPanY = cameraPanY
+                    trailHolder.lastWorldScale = latestConfig.worldScale
                 }
 
                 // Fade previous trails cleanly down to transparent alpha (zero 8-bit ghosting)
@@ -352,23 +372,28 @@ fun ParticleCanvas(
 
         native.restore()
 
-        // Touch force field indicator ring
+        // Touch force field / spawn indicator ring
         touchScreenPos?.let { pos ->
             val ringColor = when (activeTool) {
                 TouchTool.ATTRACT -> LabCyan
                 TouchTool.REPEL -> LabCoral
                 TouchTool.VORTEX -> LabAmber
+                TouchTool.SPAWN -> LabEmerald
                 TouchTool.PAN_ZOOM -> Color.Transparent
             }
             if (ringColor != Color.Transparent) {
-                val radiusPx = engine.touchRadius * baseScale * cameraZoom
+                val radiusPx = if (activeTool == TouchTool.SPAWN) {
+                    (28f * latestConfig.worldScale * baseScale * cameraZoom).coerceAtLeast(22.dp.toPx())
+                } else {
+                    engine.touchRadius * baseScale * cameraZoom
+                }
                 drawCircle(
-                    color = ringColor.copy(alpha = 0.10f),
+                    color = ringColor.copy(alpha = 0.12f),
                     radius = radiusPx,
                     center = pos,
                 )
                 drawCircle(
-                    color = ringColor.copy(alpha = 0.65f),
+                    color = ringColor.copy(alpha = 0.72f),
                     radius = radiusPx,
                     center = pos,
                     style = Stroke(width = 2.dp.toPx()),

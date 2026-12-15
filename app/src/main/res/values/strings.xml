@@ -11,6 +11,7 @@
     <string name="cd_tool_attract">Attract touch tool</string>
     <string name="cd_tool_repel">Repel touch tool</string>
     <string name="cd_tool_vortex">Vortex stir touch tool</string>
+    <string name="cd_tool_add">Add particles where you tap</string>
     <string name="cd_tool_pan">Pan and zoom view</string>
     <string name="cd_reset_camera">Reset zoom and pan</string>
     <string name="cd_close_sheet">Close panel</string>

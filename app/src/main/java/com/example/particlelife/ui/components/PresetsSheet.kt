@@ -39,11 +39,13 @@ import com.example.ui.theme.LabTextSecondary
 import com.example.ui.theme.ObsidianElevated
 import com.example.ui.theme.ObsidianOutline
 import com.example.ui.theme.ObsidianVoid
+import androidx.compose.ui.graphics.Color
 import com.example.ui.theme.SpeciesPalette
 
 @Composable
 fun PresetsSheet(
     activePresetId: String?,
+    speciesColors: List<Color>,
     onSelectPreset: (MatrixPreset) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -154,7 +156,7 @@ fun PresetsSheet(
                             modifier = Modifier
                                 .size(10.dp)
                                 .clip(CircleShape)
-                                .background(SpeciesPalette[s]),
+                                .background(speciesColors.getOrElse(s) { SpeciesPalette[s] }),
                         )
                     }
                     Text(

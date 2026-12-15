@@ -30,6 +30,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Casino
@@ -104,6 +105,7 @@ fun ParticleLifeApp(
         ParticleCanvas(
             engine = viewModel.engine,
             config = state.config,
+            speciesColors = state.speciesColors,
             isPlaying = state.isPlaying,
             activeTool = state.activeTool,
             cameraZoom = state.cameraZoom,
@@ -111,6 +113,7 @@ fun ParticleLifeApp(
             cameraPanY = state.cameraPanY,
             onWorldSizeChanged = viewModel::onWorldSizeChanged,
             onTouchPointer = viewModel::updateTouchPointer,
+            onSpawnAt = { wx, wy -> viewModel.spawnParticlesAt(wx, wy, 10) },
             onCameraChanged = viewModel::updateCamera,
             modifier = Modifier
                 .fillMaxSize()
@@ -136,6 +139,7 @@ fun ParticleLifeApp(
                     fps = state.fps,
                     particleCount = state.config.particleCount,
                     speciesCount = state.config.speciesCount,
+                    speciesColors = state.speciesColors,
                     isPlaying = state.isPlaying,
                 )
             }
@@ -201,6 +205,7 @@ fun ParticleLifeApp(
                     when (state.activeSheet) {
                         ActiveSheet.MATRIX -> MatrixEditorSheet(
                             speciesCount = state.config.speciesCount,
+                            speciesColors = state.speciesColors,
                             beta = state.config.beta,
                             symmetricMatrix = state.config.symmetricMatrix,
                             matrix = state.matrix,
@@ -217,8 +222,11 @@ fun ParticleLifeApp(
                         )
                         ActiveSheet.PHYSICS -> PhysicsControlSheet(
                             config = state.config,
+                            speciesColors = state.speciesColors,
                             onParticleCountChange = viewModel::setParticleCount,
                             onSpeciesCountChange = viewModel::setSpeciesCount,
+                            onSpeciesColorChange = viewModel::setSpeciesColor,
+                            onResetSpeciesColors = viewModel::resetSpeciesColors,
                             onRMaxChange = viewModel::setRMax,
                             onBetaChange = viewModel::setBeta,
                             onForceFactorChange = viewModel::setForceFactor,
@@ -234,10 +242,12 @@ fun ParticleLifeApp(
                             onCrowdThresholdChange = viewModel::setCrowdThreshold,
                             onCrowdStrengthChange = viewModel::setCrowdStrength,
                             onCrowdRadiusFactorChange = viewModel::setCrowdRadiusFactor,
+                            onWorldScaleChange = viewModel::setWorldScale,
                             onClose = viewModel::closeSheet,
                         )
                         ActiveSheet.PRESETS -> PresetsSheet(
                             activePresetId = state.activePresetId,
+                            speciesColors = state.speciesColors,
                             onSelectPreset = {
                                 viewModel.applyPreset(it)
                             },
@@ -291,10 +301,18 @@ fun ParticleLifeApp(
                             testTag = "tool_vortex",
                         )
                         TouchToolPill(
+                            label = TouchTool.SPAWN.label,
+                            icon = Icons.Rounded.AddCircleOutline,
+                            selected = state.activeTool == TouchTool.SPAWN,
+                            accent = LabEmerald,
+                            onClick = { viewModel.selectTouchTool(TouchTool.SPAWN) },
+                            testTag = "tool_add",
+                        )
+                        TouchToolPill(
                             label = TouchTool.PAN_ZOOM.label,
                             icon = Icons.Rounded.PanTool,
                             selected = state.activeTool == TouchTool.PAN_ZOOM,
-                            accent = LabEmerald,
+                            accent = LabCyan,
                             onClick = { viewModel.selectTouchTool(TouchTool.PAN_ZOOM) },
                             testTag = "tool_pan",
                         )
@@ -397,6 +415,7 @@ private fun TelemetryPill(
     fps: Int,
     particleCount: Int,
     speciesCount: Int,
+    speciesColors: List<Color>,
     isPlaying: Boolean,
 ) {
     Row(
@@ -415,7 +434,7 @@ private fun TelemetryPill(
                     modifier = Modifier
                         .size(7.dp)
                         .clip(CircleShape)
-                        .background(SpeciesPalette[s]),
+                        .background(speciesColors.getOrElse(s) { SpeciesPalette[s] }),
                 )
             }
         }

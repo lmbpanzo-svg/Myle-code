@@ -73,6 +73,7 @@ import kotlin.math.abs
 @Composable
 fun MatrixEditorSheet(
     speciesCount: Int,
+    speciesColors: List<Color>,
     beta: Float,
     symmetricMatrix: Boolean,
     matrix: List<Float>,
@@ -239,7 +240,7 @@ fun MatrixEditorSheet(
                                 modifier = Modifier
                                     .size(14.dp)
                                     .clip(CircleShape)
-                                    .background(SpeciesPalette[col]),
+                                    .background(speciesColors.getOrElse(col) { SpeciesPalette[col] }),
                             )
                         }
                     }
@@ -260,7 +261,7 @@ fun MatrixEditorSheet(
                                 modifier = Modifier
                                     .size(14.dp)
                                     .clip(CircleShape)
-                                    .background(SpeciesPalette[row]),
+                                    .background(speciesColors.getOrElse(row) { SpeciesPalette[row] }),
                             )
                         }
 
@@ -318,14 +319,18 @@ fun MatrixEditorSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    val rowColor = speciesColors.getOrElse(safeRow) { SpeciesPalette[safeRow] }
+                    val colColor = speciesColors.getOrElse(safeCol) { SpeciesPalette[safeCol] }
+                    val rowLabel = if (rowColor == SpeciesPalette[safeRow]) SpeciesNames[safeRow] else "Species ${safeRow + 1}"
+                    val colLabel = if (colColor == SpeciesPalette[safeCol]) SpeciesNames[safeCol] else "Species ${safeCol + 1}"
                     Box(
                         modifier = Modifier
                             .size(14.dp)
                             .clip(CircleShape)
-                            .background(SpeciesPalette[safeRow]),
+                            .background(rowColor),
                     )
                     Text(
-                        text = "${SpeciesNames[safeRow]} → ${SpeciesNames[safeCol]}",
+                        text = "$rowLabel → $colLabel",
                         style = MaterialTheme.typography.titleSmall,
                         color = LabTextPrimary,
                     )
@@ -333,7 +338,7 @@ fun MatrixEditorSheet(
                         modifier = Modifier
                             .size(14.dp)
                             .clip(CircleShape)
-                            .background(SpeciesPalette[safeCol]),
+                            .background(colColor),
                     )
                 }
 

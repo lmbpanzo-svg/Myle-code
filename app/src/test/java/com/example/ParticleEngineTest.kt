@@ -154,4 +154,47 @@ class ParticleEngineTest {
             spreadWithCrowd > spreadWithoutCrowd,
         )
     }
+
+    @Test
+    fun `spawnParticlesAt adds particles near tap location and respects MAX_PARTICLES`() {
+        val engine = ParticleEngine(Random(42))
+        val cfg = SimulationConfig(
+            particleCount = 50,
+            speciesCount = 5,
+            boundaryMode = BoundaryMode.BOUNCE,
+            worldScale = 1.5f,
+        )
+        engine.setWorldBounds(1500f, 1500f)
+        engine.updateConfig(cfg)
+        engine.respawnParticles()
+
+        val updatedCount = engine.spawnParticlesAt(worldX = 750f, worldY = 900f, burstCount = 12)
+        assertEquals(62, updatedCount)
+
+        for (i in 50 until 62) {
+            val (x, y) = engine.getParticlePosition(i)
+            val dist = hypot((x - 750f).toDouble(), (y - 900f).toDouble())
+            assertTrue("Spawned particle $i too far from tap ($dist)", dist <= 45.0)
+        }
+
+        engine.updateConfig(cfg.copy(particleCount = ParticleEngine.MAX_PARTICLES - 3))
+        val cappedCount = engine.spawnParticlesAt(worldX = 500f, worldY = 500f, burstCount = 10)
+        assertEquals(ParticleEngine.MAX_PARTICLES, cappedCount)
+    }
+
+    @Test
+    fun `setWorldBounds rescales particle coordinates proportionally when area size changes`() {
+        val engine = ParticleEngine(Random(7))
+        val cfg = SimulationConfig(particleCount = 100, speciesCount = 4, worldScale = 1.0f)
+        engine.setWorldBounds(1000f, 1000f)
+        engine.updateConfig(cfg)
+        engine.respawnParticles()
+
+        val (xBefore, yBefore) = engine.getParticlePosition(0)
+        engine.setWorldBounds(2000f, 2000f)
+        val (xAfter, yAfter) = engine.getParticlePosition(0)
+
+        assertEquals(xBefore * 2f, xAfter, 0.5f)
+        assertEquals(yBefore * 2f, yAfter, 0.5f)
+    }
 }
