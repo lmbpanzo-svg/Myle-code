@@ -55,7 +55,7 @@
       right: max(12px, env(safe-area-inset-right));
       display: flex;
       justify-content: space-between;
-      align-items: center;
+      align-items: flex-start;
       gap: 8px;
       pointer-events: none;
       z-index: 20;
@@ -63,6 +63,22 @@
 
     .hud-top > * {
       pointer-events: auto;
+    }
+
+    .hud-top-left {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 3px;
+    }
+
+    .credits-label {
+      font-size: 10px;
+      line-height: 1.2;
+      letter-spacing: 0.03em;
+      color: rgba(148, 163, 184, 0.78);
+      padding-left: 6px;
+      transition: opacity 0.2s ease;
     }
 
     .telemetry-pill {
@@ -609,9 +625,12 @@
 
   <!-- Top Telemetry & Quick Toggles -->
   <div class="hud-top">
-    <div id="telemetryPill" class="telemetry-pill">
-      <div id="speciesDots" class="species-dots"></div>
-      <span id="telemetryText">60 FPS • 900</span>
+    <div class="hud-top-left">
+      <div id="telemetryPill" class="telemetry-pill">
+        <div id="speciesDots" class="species-dots"></div>
+        <span id="telemetryText">60 FPS • 900</span>
+      </div>
+      <div id="creditsLabel" class="credits-label">Created by Myles</div>
     </div>
     <div class="top-actions">
       <a id="downloadApkBtn" class="pill-btn active-emerald" href="https://github.com/lmbpanzo-svg/Myles-code/releases/download/latest-apk/app-debug.apk" target="_blank" rel="noopener" style="text-decoration:none; height:44px; padding:0 12px; border-radius:22px; white-space:nowrap;" title="Download Full Android App (APK)" aria-label="Download Full Android App">⬇ Full App</a>
@@ -1758,6 +1777,7 @@
       document.getElementById('toggleHudBtn').onclick = () => {
         state.showHud = !state.showHud;
         telemetryPill.classList.toggle('hidden-hud', !state.showHud);
+        document.getElementById('creditsLabel').classList.toggle('hidden-hud', !state.showHud);
         downloadApkBtn.classList.toggle('hidden-hud', !state.showHud);
         document.getElementById('toggleTrailsBtn').classList.toggle('hidden-hud', !state.showHud);
         document.getElementById('hudBottomControls').classList.toggle('hidden-hud', !state.showHud);

@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
@@ -143,20 +144,36 @@ fun ParticleLifeApp(
                     bottom = 6.dp,
                 ),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Top,
         ) {
             AnimatedVisibility(
                 visible = state.showHud,
                 enter = fadeIn(),
                 exit = fadeOut(),
             ) {
-                TelemetryPill(
-                    fps = state.fps,
-                    particleCount = state.config.particleCount,
-                    speciesCount = state.config.speciesCount,
-                    speciesColors = state.speciesColors,
-                    isPlaying = state.isPlaying,
-                )
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    horizontalAlignment = Alignment.Start,
+                ) {
+                    TelemetryPill(
+                        fps = state.fps,
+                        particleCount = state.config.particleCount,
+                        speciesCount = state.config.speciesCount,
+                        speciesColors = state.speciesColors,
+                        isPlaying = state.isPlaying,
+                    )
+                    Text(
+                        text = stringResource(R.string.credits_label),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            letterSpacing = 0.25.sp,
+                        ),
+                        color = LabTextSecondary.copy(alpha = 0.78f),
+                        modifier = Modifier
+                            .padding(start = 6.dp)
+                            .testTag("credits_label"),
+                    )
+                }
             }
 
             if (!state.showHud) {
