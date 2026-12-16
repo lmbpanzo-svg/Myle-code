@@ -176,7 +176,12 @@ fun ParticleCanvas(
     fun screenToWorld(screenOffset: Offset): Offset {
         val w = canvasSize.width.toFloat().coerceAtLeast(1f)
         val h = canvasSize.height.toFloat().coerceAtLeast(1f)
-        val worldW = 1000f * latestConfig.worldScale.coerceIn(0.5f, 3.0f)
+        val safeScale = latestConfig.worldScale.coerceIn(0.5f, 3.0f)
+        val worldW = if (w >= h) {
+            1000f * safeScale * (w / h).coerceIn(1f, 3.2f)
+        } else {
+            1000f * safeScale
+        }
         val baseScale = w / worldW
         val cx = w * 0.5f
         val cy = h * 0.5f

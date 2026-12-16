@@ -13,31 +13,44 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.LayersClear
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +69,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.particlelife.engine.ParticleEngine
+import com.example.particlelife.model.MatrixEditMode
+import com.example.particlelife.model.MatrixPreset
+import com.example.ui.theme.LabAmber
 import com.example.ui.theme.LabCoral
 import com.example.ui.theme.LabCyan
 import com.example.ui.theme.LabEmerald
@@ -69,29 +85,62 @@ import com.example.ui.theme.SpeciesNames
 import com.example.ui.theme.SpeciesPalette
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 fun MatrixEditorSheet(
     speciesCount: Int,
     speciesColors: List<Color>,
-    beta: Float,
+    matrixEditMode: MatrixEditMode,
     symmetricMatrix: Boolean,
     matrix: List<Float>,
+    maxRadiusMatrix: List<Float>,
+    minRadiusMatrix: List<Float>,
+    globalRMax: Float,
+    globalRMin: Float,
+    customPresets: List<MatrixPreset>,
     selectedRow: Int,
     selectedCol: Int,
+    onMatrixEditModeChange: (MatrixEditMode) -> Unit,
     onSelectCell: (Int, Int) -> Unit,
     onUpdateCell: (Int, Int, Float) -> Unit,
     onToggleSymmetry: (Boolean) -> Unit,
-    onRandomize: () -> Unit,
+    onRandomizeActive: () -> Unit,
     onApplySnake: () -> Unit,
     onApplyCluster: () -> Unit,
     onZeroAll: () -> Unit,
+    onResetRadiusToGlobal: () -> Unit,
+    onSaveCustomPreset: (String) -> Unit,
+    onSelectCustomPreset: (MatrixPreset) -> Unit,
+    onRemoveCustomPreset: (String) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val safeRow = selectedRow.coerceIn(0, speciesCount - 1)
     val safeCol = selectedCol.coerceIn(0, speciesCount - 1)
-    val selectedValue = matrix.getOrElse(safeRow * speciesCount + safeCol) { 0f }
+    val pairIdx = safeRow * speciesCount + safeCol
+
+    val pairAttraction = matrix.getOrElse(pairIdx) { 0f }
+    val pairRMax = maxRadiusMatrix.getOrElse(pairIdx) { globalRMax }.coerceIn(30f, 240f)
+    val pairRMin = minRadiusMatrix.getOrElse(pairIdx) { globalRMin }.coerceIn(5f, (pairRMax * 0.85f).coerceAtLeast(10f))
+
+    var showCustomPresetDialog by remember { mutableStateOf(false) }
+
+    if (showCustomPresetDialog) {
+        MatrixCustomPresetDialog(
+            customPresets = customPresets,
+            onDismiss = { showCustomPresetDialog = false },
+            onSave = { name ->
+                onSaveCustomPreset(name)
+                showCustomPresetDialog = false
+            },
+            onApply = { preset ->
+                onSelectCustomPreset(preset)
+                showCustomPresetDialog = false
+            },
+            onRemove = onRemoveCustomPreset,
+        )
+    }
 
     Column(
         modifier = modifier
@@ -106,14 +155,18 @@ fun MatrixEditorSheet(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.panel_matrix_title),
                     style = MaterialTheme.typography.titleLarge,
                     color = LabTextPrimary,
                 )
                 Text(
-                    text = "Row species force toward column species",
+                    text = when (matrixEditMode) {
+                        MatrixEditMode.FORCE -> "Row species force toward column species"
+                        MatrixEditMode.MAX_RADIUS -> "Per-pair maximum interaction radius (u)"
+                        MatrixEditMode.MIN_RADIUS -> "Per-pair core repulsion radius (u)"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = LabTextSecondary,
                 )
@@ -130,7 +183,46 @@ fun MatrixEditorSheet(
             }
         }
 
-        // Quick Matrix Action Bar
+        // Matrix Mode Selector: Force | Max R | Min R
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            MatrixEditMode.entries.forEach { mode ->
+                val selected = matrixEditMode == mode
+                val accent = when (mode) {
+                    MatrixEditMode.FORCE -> LabEmerald
+                    MatrixEditMode.MAX_RADIUS -> LabCyan
+                    MatrixEditMode.MIN_RADIUS -> LabAmber
+                }
+                FilterChip(
+                    selected = selected,
+                    onClick = { onMatrixEditModeChange(mode) },
+                    label = {
+                        Text(
+                            text = when (mode) {
+                                MatrixEditMode.FORCE -> "Force"
+                                MatrixEditMode.MAX_RADIUS -> "Max Radius"
+                                MatrixEditMode.MIN_RADIUS -> "Min Radius"
+                            },
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = accent.copy(alpha = 0.22f),
+                        selectedLabelColor = accent,
+                        containerColor = ObsidianElevated,
+                        labelColor = LabTextSecondary,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("matrix_mode_${mode.name.lowercase()}"),
+                )
+            }
+        }
+
+        // Quick Matrix Action Bar (including Custom Preset button)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -140,7 +232,25 @@ fun MatrixEditorSheet(
         ) {
             FilterChip(
                 selected = false,
-                onClick = onRandomize,
+                onClick = { showCustomPresetDialog = true },
+                label = { Text("Custom Preset") },
+                leadingIcon = {
+                    Icon(
+                        Icons.Rounded.BookmarkAdd,
+                        contentDescription = null,
+                        tint = LabEmerald,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = LabEmerald.copy(alpha = 0.16f),
+                    labelColor = LabEmerald,
+                ),
+                modifier = Modifier.testTag("matrix_custom_preset_chip"),
+            )
+            FilterChip(
+                selected = false,
+                onClick = onRandomizeActive,
                 label = { Text("Randomize") },
                 leadingIcon = {
                     Icon(Icons.Rounded.Casino, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -148,36 +258,57 @@ fun MatrixEditorSheet(
                 colors = chipColors(),
                 modifier = Modifier.testTag("matrix_randomize_chip"),
             )
-            FilterChip(
-                selected = false,
-                onClick = onApplySnake,
-                label = { Text("Snakes") },
-                leadingIcon = {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                },
-                colors = chipColors(),
-                modifier = Modifier.testTag("matrix_snake_chip"),
-            )
-            FilterChip(
-                selected = false,
-                onClick = onApplyCluster,
-                label = { Text("Clusters") },
-                leadingIcon = {
-                    Icon(Icons.Rounded.Hub, contentDescription = null, modifier = Modifier.size(16.dp))
-                },
-                colors = chipColors(),
-                modifier = Modifier.testTag("matrix_cluster_chip"),
-            )
-            FilterChip(
-                selected = false,
-                onClick = onZeroAll,
-                label = { Text("Zero") },
-                leadingIcon = {
-                    Icon(Icons.Rounded.LayersClear, contentDescription = null, modifier = Modifier.size(16.dp))
-                },
-                colors = chipColors(),
-                modifier = Modifier.testTag("matrix_zero_chip"),
-            )
+            if (matrixEditMode == MatrixEditMode.FORCE) {
+                FilterChip(
+                    selected = false,
+                    onClick = onApplySnake,
+                    label = { Text("Snakes") },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    colors = chipColors(),
+                    modifier = Modifier.testTag("matrix_snake_chip"),
+                )
+                FilterChip(
+                    selected = false,
+                    onClick = onApplyCluster,
+                    label = { Text("Clusters") },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.Hub, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    colors = chipColors(),
+                    modifier = Modifier.testTag("matrix_cluster_chip"),
+                )
+                FilterChip(
+                    selected = false,
+                    onClick = onZeroAll,
+                    label = { Text("Zero") },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.LayersClear, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    colors = chipColors(),
+                    modifier = Modifier.testTag("matrix_zero_chip"),
+                )
+            } else {
+                FilterChip(
+                    selected = false,
+                    onClick = onResetRadiusToGlobal,
+                    label = {
+                        Text(
+                            if (matrixEditMode == MatrixEditMode.MAX_RADIUS) {
+                                "Match Global (${globalRMax.roundToInt()}u)"
+                            } else {
+                                "Match Global (${globalRMin.roundToInt()}u)"
+                            },
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    colors = chipColors(),
+                    modifier = Modifier.testTag("matrix_reset_radius_chip"),
+                )
+            }
         }
 
         // Symmetry toggle
@@ -197,7 +328,7 @@ fun MatrixEditorSheet(
                     color = LabTextPrimary,
                 )
                 Text(
-                    text = if (symmetricMatrix) "Mutual forces (stable clusters)" else "Asymmetric forces enable chasing & self-propulsion",
+                    text = if (symmetricMatrix) "Mutual forces & radii" else "Asymmetric forces & radii per direction",
                     style = MaterialTheme.typography.bodySmall,
                     color = LabTextSecondary,
                 )
@@ -266,9 +397,35 @@ fun MatrixEditorSheet(
                         }
 
                         for (col in 0 until speciesCount) {
-                            val value = matrix.getOrElse(row * speciesCount + col) { 0f }
+                            val idx = row * speciesCount + col
                             val isSelected = row == safeRow && col == safeCol
-                            val cellColor = matrixCellBackground(value)
+
+                            val cellText: String
+                            val cellColor: Color
+                            val textColor: Color
+
+                            when (matrixEditMode) {
+                                MatrixEditMode.FORCE -> {
+                                    val value = matrix.getOrElse(idx) { 0f }
+                                    cellColor = matrixCellBackground(value)
+                                    cellText = formatShortMatrixValue(value)
+                                    textColor = if (abs(value) > 0.45f) Color.White else LabTextPrimary
+                                }
+                                MatrixEditMode.MAX_RADIUS -> {
+                                    val value = maxRadiusMatrix.getOrElse(idx) { globalRMax }
+                                    val frac = ((value - 30f) / 210f).coerceIn(0f, 1f)
+                                    cellColor = LabCyan.copy(alpha = 0.10f + frac * 0.48f)
+                                    cellText = "${value.roundToInt()}"
+                                    textColor = if (frac > 0.55f) Color.White else LabTextPrimary
+                                }
+                                MatrixEditMode.MIN_RADIUS -> {
+                                    val value = minRadiusMatrix.getOrElse(idx) { globalRMin }
+                                    val frac = ((value - 5f) / 140f).coerceIn(0f, 1f)
+                                    cellColor = LabAmber.copy(alpha = 0.10f + frac * 0.48f)
+                                    cellText = "${value.roundToInt()}"
+                                    textColor = if (frac > 0.55f) Color.White else LabTextPrimary
+                                }
+                            }
 
                             Box(
                                 modifier = Modifier
@@ -285,12 +442,12 @@ fun MatrixEditorSheet(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    text = formatShortMatrixValue(value),
+                                    text = cellText,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontSize = if (speciesCount >= 7) 9.sp else 10.sp,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     ),
-                                    color = if (abs(value) > 0.45f) Color.White else LabTextPrimary,
+                                    color = textColor,
                                     textAlign = TextAlign.Center,
                                 )
                             }
@@ -342,70 +499,107 @@ fun MatrixEditorSheet(
                     )
                 }
 
-                val valueColor = when {
-                    selectedValue > 0.05f -> LabEmerald
-                    selectedValue < -0.05f -> LabCoral
-                    else -> LabTextSecondary
+                when (matrixEditMode) {
+                    MatrixEditMode.FORCE -> {
+                        val valueColor = when {
+                            pairAttraction > 0.05f -> LabEmerald
+                            pairAttraction < -0.05f -> LabCoral
+                            else -> LabTextSecondary
+                        }
+                        Text(
+                            text = String.format(Locale.US, "%+.2f", pairAttraction),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = valueColor,
+                        )
+                    }
+                    MatrixEditMode.MAX_RADIUS -> {
+                        Text(
+                            text = "Max ${pairRMax.roundToInt()} u",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = LabCyan,
+                        )
+                    }
+                    MatrixEditMode.MIN_RADIUS -> {
+                        Text(
+                            text = "Min ${pairRMin.roundToInt()} u",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = LabAmber,
+                        )
+                    }
                 }
-                Text(
-                    text = String.format(Locale.US, "%+.2f", selectedValue),
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = valueColor,
-                )
             }
 
-            // Live Piecewise Force Curve Plot f(r)
+            // Live Piecewise Force Curve Plot using this pair's exact attraction, r_min, and r_max
             ForceCurvePlot(
-                attraction = selectedValue,
-                beta = beta,
+                attraction = pairAttraction,
+                rMin = pairRMin,
+                rMax = pairRMax,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(92.dp),
             )
 
-            Slider(
-                value = selectedValue,
-                onValueChange = { onUpdateCell(safeRow, safeCol, it) },
-                valueRange = -1f..1f,
-                colors = SliderDefaults.colors(
-                    thumbColor = LabCyan,
-                    activeTrackColor = if (selectedValue >= 0f) LabEmerald else LabCoral,
-                    inactiveTrackColor = ObsidianOutline,
-                ),
-                modifier = Modifier.testTag("matrix_value_slider"),
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                listOf(-1.0f, -0.5f, 0.0f, 0.5f, 1.0f).forEach { quickVal ->
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                if (abs(selectedValue - quickVal) < 0.03f) {
-                                    LabCyan.copy(alpha = 0.22f)
-                                } else {
-                                    ObsidianSurface
-                                }
-                            )
-                            .border(
-                                width = 1.dp,
-                                color = if (abs(selectedValue - quickVal) < 0.03f) LabCyan else ObsidianOutline,
-                                shape = RoundedCornerShape(10.dp),
-                            )
-                            .clickable { onUpdateCell(safeRow, safeCol, quickVal) }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = if (quickVal > 0) "+$quickVal" else "$quickVal",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = LabTextPrimary,
-                        )
-                    }
+            when (matrixEditMode) {
+                MatrixEditMode.FORCE -> {
+                    Slider(
+                        value = pairAttraction,
+                        onValueChange = { onUpdateCell(safeRow, safeCol, it) },
+                        valueRange = -1f..1f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = LabCyan,
+                            activeTrackColor = if (pairAttraction >= 0f) LabEmerald else LabCoral,
+                            inactiveTrackColor = ObsidianOutline,
+                        ),
+                        modifier = Modifier.testTag("matrix_value_slider"),
+                    )
+                    QuickValueRow(
+                        values = listOf(-1.0f, -0.5f, 0.0f, 0.5f, 1.0f),
+                        current = pairAttraction,
+                        tolerance = 0.03f,
+                        formatLabel = { if (it > 0) "+$it" else "$it" },
+                        onSelect = { onUpdateCell(safeRow, safeCol, it) },
+                    )
+                }
+                MatrixEditMode.MAX_RADIUS -> {
+                    Slider(
+                        value = pairRMax,
+                        onValueChange = { onUpdateCell(safeRow, safeCol, it) },
+                        valueRange = 30f..240f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = LabCyan,
+                            activeTrackColor = LabCyan,
+                            inactiveTrackColor = ObsidianOutline,
+                        ),
+                        modifier = Modifier.testTag("matrix_value_slider"),
+                    )
+                    QuickValueRow(
+                        values = listOf(60f, 90f, 120f, 160f, 220f),
+                        current = pairRMax,
+                        tolerance = 2f,
+                        formatLabel = { "${it.roundToInt()}u" },
+                        onSelect = { onUpdateCell(safeRow, safeCol, it) },
+                    )
+                }
+                MatrixEditMode.MIN_RADIUS -> {
+                    val maxAllowed = (pairRMax * 0.85f).coerceAtLeast(10f)
+                    Slider(
+                        value = pairRMin.coerceIn(5f, maxAllowed),
+                        onValueChange = { onUpdateCell(safeRow, safeCol, it) },
+                        valueRange = 5f..maxAllowed,
+                        colors = SliderDefaults.colors(
+                            thumbColor = LabAmber,
+                            activeTrackColor = LabAmber,
+                            inactiveTrackColor = ObsidianOutline,
+                        ),
+                        modifier = Modifier.testTag("matrix_value_slider"),
+                    )
+                    QuickValueRow(
+                        values = listOf(10f, 25f, 40f, 65f, 90f).filter { it <= maxAllowed + 0.5f },
+                        current = pairRMin,
+                        tolerance = 2f,
+                        formatLabel = { "${it.roundToInt()}u" },
+                        onSelect = { onUpdateCell(safeRow, safeCol, it) },
+                    )
                 }
             }
         }
@@ -415,11 +609,167 @@ fun MatrixEditorSheet(
 }
 
 @Composable
+private fun QuickValueRow(
+    values: List<Float>,
+    current: Float,
+    tolerance: Float,
+    formatLabel: (Float) -> String,
+    onSelect: (Float) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        values.forEach { quickVal ->
+            val selected = abs(current - quickVal) < tolerance
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (selected) LabCyan.copy(alpha = 0.22f) else ObsidianSurface)
+                    .border(
+                        width = 1.dp,
+                        color = if (selected) LabCyan else ObsidianOutline,
+                        shape = RoundedCornerShape(10.dp),
+                    )
+                    .clickable { onSelect(quickVal) }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = formatLabel(quickVal),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LabTextPrimary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MatrixCustomPresetDialog(
+    customPresets: List<MatrixPreset>,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+    onApply: (MatrixPreset) -> Unit,
+    onRemove: (String) -> Unit,
+) {
+    var presetName by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ObsidianSurface,
+        titleContentColor = LabTextPrimary,
+        textContentColor = LabTextSecondary,
+        title = {
+            Text(
+                text = "Custom Presets",
+                style = MaterialTheme.typography.titleMedium,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 240.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Save your current Force, Max Radius & Min Radius matrices, colors, and physics.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LabTextSecondary,
+                )
+                OutlinedTextField(
+                    value = presetName,
+                    onValueChange = { presetName = it },
+                    singleLine = true,
+                    placeholder = { Text("Preset name (e.g. Solar Rings)") },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = LabCyan,
+                        unfocusedBorderColor = ObsidianOutline,
+                        focusedTextColor = LabTextPrimary,
+                        unfocusedTextColor = LabTextPrimary,
+                        cursorColor = LabCyan,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("matrix_custom_preset_input"),
+                )
+
+                if (customPresets.isNotEmpty()) {
+                    Text(
+                        text = "Saved Custom Presets",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = LabCyan,
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        customPresets.forEach { preset ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(ObsidianElevated)
+                                    .border(1.dp, ObsidianOutline, RoundedCornerShape(10.dp))
+                                    .clickable { onApply(preset) }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = preset.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = LabTextPrimary,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(
+                                    onClick = { onRemove(preset.id) },
+                                    modifier = Modifier.testTag("dialog_remove_preset_${preset.id}"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Remove ${preset.name}",
+                                        tint = LabCoral,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(presetName) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = LabEmerald,
+                    contentColor = ObsidianVoid,
+                ),
+                modifier = Modifier.testTag("matrix_save_custom_preset_button"),
+            ) {
+                Text("Add Preset")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = LabTextSecondary)
+            }
+        },
+    )
+}
+
+@Composable
 fun ForceCurvePlot(
     attraction: Float,
-    beta: Float,
+    rMin: Float,
+    rMax: Float,
     modifier: Modifier = Modifier,
 ) {
+    val safeMax = rMax.coerceAtLeast(30f)
+    val safeMin = rMin.coerceIn(4f, safeMax * 0.90f)
+    val beta = (safeMin / safeMax).coerceIn(0.05f, 0.90f)
+
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
@@ -441,20 +791,20 @@ fun ForceCurvePlot(
                 strokeWidth = 1.dp.toPx(),
             )
 
-            // Beta core repulsion threshold vertical dashed line
-            val betaX = beta.coerceIn(0.05f, 0.9f) * w
+            // r_min core repulsion threshold vertical dashed line
+            val minX = beta * w
             drawLine(
                 color = LabCoral.copy(alpha = 0.55f),
-                start = Offset(betaX, 0f),
-                end = Offset(betaX, h),
+                start = Offset(minX, 0f),
+                end = Offset(minX, h),
                 strokeWidth = 1.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)),
             )
 
-            // Core repulsion path (0 -> beta)
+            // Core repulsion path (0 -> r_min)
             val corePath = Path().apply {
-                moveTo(0f, midY + amp) // f(0) = -1 -> bottom (+amp in y-down)
-                lineTo(betaX, midY)    // f(beta) = 0
+                moveTo(0f, midY + amp)
+                lineTo(minX, midY)
             }
             drawPath(
                 path = corePath,
@@ -462,11 +812,16 @@ fun ForceCurvePlot(
                 style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round),
             )
 
-            // Matrix attraction/repulsion zone (beta -> 1)
+            // Matrix attraction/repulsion zone (r_min -> r_max)
             val peakX = ((1f + beta) * 0.5f) * w
-            val peakY = midY - ParticleEngine.computeNormalizedForce((1f + beta) * 0.5f, attraction, beta) * amp
+            val peakY = midY - ParticleEngine.computePairForce(
+                dist = (safeMin + safeMax) * 0.5f,
+                attraction = attraction,
+                rMin = safeMin,
+                rMax = safeMax,
+            ) * amp
             val outerPath = Path().apply {
-                moveTo(betaX, midY)
+                moveTo(minX, midY)
                 lineTo(peakX, peakY)
                 lineTo(w, midY)
             }
@@ -485,7 +840,6 @@ fun ForceCurvePlot(
                 ),
             )
 
-            // Peak dot
             drawCircle(
                 color = zoneColor,
                 radius = 3.5.dp.toPx(),
@@ -499,9 +853,9 @@ fun ForceCurvePlot(
                 .align(Alignment.BottomCenter),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("0 (Core Repel)", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = LabCoral)
-            Text("β=${String.format(Locale.US, "%.2f", beta)}", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = LabTextSecondary)
-            Text("r_max", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = LabTextSecondary)
+            Text("0 (Repel)", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = LabCoral)
+            Text("r_min=${safeMin.roundToInt()}u", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = LabAmber)
+            Text("r_max=${safeMax.roundToInt()}u", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = LabCyan)
         }
     }
 }

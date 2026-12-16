@@ -1,13 +1,17 @@
 package com.example.particlelife.ui
 
+import android.app.Application
 import androidx.compose.ui.graphics.Color
-import androidx.lifecycle.ViewModel
+import androidx.compose.ui.graphics.toArgb
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.particlelife.data.ParticlePresets
+import com.example.particlelife.data.PresetStorage
 import com.example.particlelife.engine.ParticleEngine
 import com.example.particlelife.engine.RenderSnapshot
 import com.example.particlelife.model.ActiveSheet
 import com.example.particlelife.model.BoundaryMode
+import com.example.particlelife.model.MatrixEditMode
 import com.example.particlelife.model.MatrixPreset
 import com.example.particlelife.model.ParticleLifeUiState
 import com.example.particlelife.model.SimulationConfig
@@ -22,23 +26,33 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.min
 import kotlin.math.roundToInt
 
-class ParticleViewModel : ViewModel() {
+class ParticleViewModel(application: Application) : AndroidViewModel(application) {
 
     val engine = ParticleEngine()
+    private val presetStorage = PresetStorage(application.applicationContext)
 
-    private val _uiState = MutableStateFlow(ParticleLifeUiState())
+    private var customPresets: List<MatrixPreset> = presetStorage.loadCustomPresets()
+    private var removedBuiltInIds: Set<String> = presetStorage.loadRemovedBuiltInIds()
+
+    private val _uiState = MutableStateFlow(
+        ParticleLifeUiState(presets = buildCombinedPresets()),
+    )
     val uiState: StateFlow<ParticleLifeUiState> = _uiState.asStateFlow()
 
     private var viewportWidthPx: Float = 1000f
     private var viewportHeightPx: Float = 1600f
 
     init {
-        // Initialize with Symbiosis preset
-        applyPreset(ParticlePresets.all.first())
+        val initialPreset = _uiState.value.presets.firstOrNull() ?: ParticlePresets.all.first()
+        applyPreset(initialPreset)
         startSimulationLoop()
     }
+
+    private fun buildCombinedPresets(): List<MatrixPreset> =
+        ParticlePresets.all.filter { it.id !in removedBuiltInIds } + customPresets
 
     private fun startSimulationLoop() {
         viewModelScope.launch(Dispatchers.Default) {
@@ -82,7 +96,6 @@ class ParticleViewModel : ViewModel() {
                     frameCounter = 0
                 }
 
-                // Yield/pace slightly only if running faster than ~65Hz to save battery & stay buttery smooth
                 val stepDurationMs = (System.nanoTime() - nowNs) / 1_000_000L
                 if (stepDurationMs < 14L) {
                     delay(14L - stepDurationMs)
@@ -105,9 +118,20 @@ class ParticleViewModel : ViewModel() {
 
     private fun applyWorldBounds(worldScale: Float) {
         val safeScale = worldScale.coerceIn(0.5f, 3.0f)
-        val normalizedW = 1000f * safeScale
-        val aspect = (viewportHeightPx / viewportWidthPx.coerceAtLeast(1f)).coerceIn(0.4f, 3.0f)
-        val normalizedH = normalizedW * aspect
+        val w = viewportWidthPx.coerceAtLeast(1f)
+        val h = viewportHeightPx.coerceAtLeast(1f)
+        val minWorld = 1000f * safeScale
+        val normalizedW: Float
+        val normalizedH: Float
+        if (w >= h) {
+            val aspect = (w / h).coerceIn(1f, 3.2f)
+            normalizedH = minWorld
+            normalizedW = minWorld * aspect
+        } else {
+            val aspect = (h / w).coerceIn(1f, 3.2f)
+            normalizedW = minWorld
+            normalizedH = minWorld * aspect
+        }
         engine.touchRadius = 170f * safeScale
         engine.setWorldBounds(normalizedW, normalizedH)
     }
@@ -171,24 +195,46 @@ class ParticleViewModel : ViewModel() {
     }
 
     fun applyPreset(preset: MatrixPreset) {
+        val safeRMax = preset.rMax.coerceIn(45f, 220f)
+        val safeRMin = preset.rMin.coerceIn(5f, (safeRMax * 0.85f).coerceAtLeast(10f))
+        val safeScale = preset.worldScale.coerceIn(0.5f, 3.0f)
         val newConfig = _uiState.value.config.copy(
             speciesCount = preset.speciesCount,
             particleCount = preset.particleCount,
-            rMax = preset.rMax,
-            beta = preset.beta,
+            rMax = safeRMax,
+            rMin = safeRMin,
+            beta = (safeRMin / safeRMax).coerceIn(0.05f, 0.85f),
             forceFactor = preset.forceFactor,
             frictionHalfLife = preset.frictionHalfLife,
             spawnPattern = preset.spawnPattern,
             boundaryMode = preset.boundaryMode,
             symmetricMatrix = preset.symmetric,
+            worldScale = safeScale,
         )
+        val expectedLen = preset.speciesCount * preset.speciesCount
+        val maxMat = preset.maxRadiusMatrix?.takeIf { it.size == expectedLen }
+            ?: ParticlePresets.uniformMatrix(preset.speciesCount, safeRMax)
+        val minMat = preset.minRadiusMatrix?.takeIf { it.size == expectedLen }
+            ?: ParticlePresets.uniformMatrix(preset.speciesCount, safeRMin)
+        val nextColors = preset.speciesColorArgbs?.let { argbs ->
+            SpeciesPalette.mapIndexed { idx, fallback ->
+                argbs.getOrNull(idx)?.let(::Color) ?: fallback
+            }
+        } ?: _uiState.value.speciesColors
+
         engine.setMatrix(preset.matrix, preset.speciesCount)
+        engine.setMaxRadiusMatrix(maxMat, preset.speciesCount)
+        engine.setMinRadiusMatrix(minMat, preset.speciesCount)
         engine.updateConfig(newConfig, respawnIfCountChanged = false)
+        applyWorldBounds(safeScale)
         engine.respawnParticles(preset.spawnPattern)
         _uiState.update {
             it.copy(
                 config = newConfig,
                 matrix = preset.matrix,
+                maxRadiusMatrix = maxMat,
+                minRadiusMatrix = minMat,
+                speciesColors = nextColors,
                 activePresetId = preset.id,
                 selectedCellRow = 0,
                 selectedCellCol = 1.coerceAtMost(preset.speciesCount - 1),
@@ -196,11 +242,140 @@ class ParticleViewModel : ViewModel() {
         }
     }
 
+    fun saveCustomPreset(name: String): MatrixPreset {
+        val state = _uiState.value
+        val cfg = state.config
+        val trimmed = name.trim().ifEmpty { "Custom ${customPresets.size + 1}" }
+        val preset = MatrixPreset(
+            id = "custom_${System.currentTimeMillis()}",
+            name = trimmed,
+            subtitle = "Custom matrix & radius rules (${cfg.speciesCount} species)",
+            tag = "Custom • ${cfg.speciesCount}sp",
+            speciesCount = cfg.speciesCount,
+            particleCount = cfg.particleCount,
+            rMax = cfg.rMax,
+            rMin = cfg.rMin,
+            beta = cfg.beta,
+            forceFactor = cfg.forceFactor,
+            frictionHalfLife = cfg.frictionHalfLife,
+            spawnPattern = cfg.spawnPattern,
+            boundaryMode = cfg.boundaryMode,
+            symmetric = cfg.symmetricMatrix,
+            matrix = state.matrix.toList(),
+            maxRadiusMatrix = state.maxRadiusMatrix.toList(),
+            minRadiusMatrix = state.minRadiusMatrix.toList(),
+            worldScale = cfg.worldScale,
+            speciesColorArgbs = state.speciesColors.map { it.toArgb() },
+            isCustom = true,
+        )
+        customPresets = customPresets + preset
+        presetStorage.saveCustomPresets(customPresets)
+        _uiState.update {
+            it.copy(
+                presets = buildCombinedPresets(),
+                activePresetId = preset.id,
+            )
+        }
+        return preset
+    }
+
+    fun removePreset(presetId: String) {
+        val isCustom = customPresets.any { it.id == presetId }
+        if (isCustom) {
+            customPresets = customPresets.filterNot { it.id == presetId }
+            presetStorage.saveCustomPresets(customPresets)
+        } else {
+            removedBuiltInIds = removedBuiltInIds + presetId
+            presetStorage.saveRemovedBuiltInIds(removedBuiltInIds)
+        }
+        _uiState.update {
+            it.copy(
+                presets = buildCombinedPresets(),
+                activePresetId = if (it.activePresetId == presetId) null else it.activePresetId,
+            )
+        }
+    }
+
+    fun restoreDefaultPresets() {
+        removedBuiltInIds = emptySet()
+        presetStorage.saveRemovedBuiltInIds(removedBuiltInIds)
+        _uiState.update { it.copy(presets = buildCombinedPresets()) }
+    }
+
+    fun hasRemovedBuiltIns(): Boolean = removedBuiltInIds.isNotEmpty()
+
+    fun setMatrixEditMode(mode: MatrixEditMode) {
+        _uiState.update { it.copy(matrixEditMode = mode) }
+    }
+
     fun randomizeMatrix() {
         val cfg = _uiState.value.config
         val newMatrix = ParticlePresets.randomMatrix(cfg.speciesCount, cfg.symmetricMatrix)
         engine.setMatrix(newMatrix, cfg.speciesCount)
         _uiState.update { it.copy(matrix = newMatrix, activePresetId = null) }
+    }
+
+    fun randomizeActiveMatrix() {
+        val state = _uiState.value
+        val cfg = state.config
+        when (state.matrixEditMode) {
+            MatrixEditMode.FORCE -> randomizeMatrix()
+            MatrixEditMode.MAX_RADIUS -> {
+                val nextMax = ParticlePresets.randomRadiusMatrix(
+                    speciesCount = cfg.speciesCount,
+                    minVal = 55f,
+                    maxVal = 210f,
+                    symmetric = cfg.symmetricMatrix,
+                )
+                val nextMin = state.minRadiusMatrix.mapIndexed { idx, minVal ->
+                    val maxVal = nextMax.getOrElse(idx) { cfg.rMax }
+                    minVal.coerceAtMost((maxVal * 0.85f).coerceAtLeast(10f))
+                }
+                engine.setMaxRadiusMatrix(nextMax, cfg.speciesCount)
+                engine.setMinRadiusMatrix(nextMin, cfg.speciesCount)
+                _uiState.update {
+                    it.copy(maxRadiusMatrix = nextMax, minRadiusMatrix = nextMin, activePresetId = null)
+                }
+            }
+            MatrixEditMode.MIN_RADIUS -> {
+                val rawMin = ParticlePresets.randomRadiusMatrix(
+                    speciesCount = cfg.speciesCount,
+                    minVal = 10f,
+                    maxVal = 85f,
+                    symmetric = cfg.symmetricMatrix,
+                )
+                val nextMin = rawMin.mapIndexed { idx, minVal ->
+                    val maxVal = state.maxRadiusMatrix.getOrElse(idx) { cfg.rMax }
+                    minVal.coerceAtMost((maxVal * 0.85f).coerceAtLeast(10f))
+                }
+                engine.setMinRadiusMatrix(nextMin, cfg.speciesCount)
+                _uiState.update { it.copy(minRadiusMatrix = nextMin, activePresetId = null) }
+            }
+        }
+    }
+
+    fun resetActiveRadiusMatrixToGlobal() {
+        val state = _uiState.value
+        val cfg = state.config
+        when (state.matrixEditMode) {
+            MatrixEditMode.MAX_RADIUS -> {
+                val nextMax = ParticlePresets.uniformMatrix(cfg.speciesCount, cfg.rMax)
+                val nextMin = state.minRadiusMatrix.map { it.coerceAtMost((cfg.rMax * 0.85f).coerceAtLeast(10f)) }
+                engine.setMaxRadiusMatrix(nextMax, cfg.speciesCount)
+                engine.setMinRadiusMatrix(nextMin, cfg.speciesCount)
+                _uiState.update {
+                    it.copy(maxRadiusMatrix = nextMax, minRadiusMatrix = nextMin, activePresetId = null)
+                }
+            }
+            MatrixEditMode.MIN_RADIUS -> {
+                val nextMin = state.maxRadiusMatrix.map { maxVal ->
+                    cfg.rMin.coerceIn(5f, (maxVal * 0.85f).coerceAtLeast(10f))
+                }
+                engine.setMinRadiusMatrix(nextMin, cfg.speciesCount)
+                _uiState.update { it.copy(minRadiusMatrix = nextMin, activePresetId = null) }
+            }
+            MatrixEditMode.FORCE -> zeroMatrix()
+        }
     }
 
     fun applySnakeMatrix() {
@@ -229,17 +404,39 @@ class ParticleViewModel : ViewModel() {
     }
 
     fun toggleSymmetry(symmetric: Boolean) {
-        val cfg = _uiState.value.config
-        val currentMatrix = _uiState.value.matrix
-        val nextMatrix = if (symmetric) {
-            ParticlePresets.symmetrizeMatrix(currentMatrix, cfg.speciesCount)
-        } else {
-            currentMatrix
-        }
+        val state = _uiState.value
+        val cfg = state.config
+        val s = cfg.speciesCount
+        val nextMatrix = if (symmetric) ParticlePresets.symmetrizeMatrix(state.matrix, s) else state.matrix
+        val nextMax = if (symmetric) symmetrizeFloatMatrix(state.maxRadiusMatrix, s) else state.maxRadiusMatrix
+        val nextMin = if (symmetric) symmetrizeFloatMatrix(state.minRadiusMatrix, s) else state.minRadiusMatrix
         val nextConfig = cfg.copy(symmetricMatrix = symmetric)
-        engine.setMatrix(nextMatrix, cfg.speciesCount)
+        engine.setMatrix(nextMatrix, s)
+        engine.setMaxRadiusMatrix(nextMax, s)
+        engine.setMinRadiusMatrix(nextMin, s)
         engine.updateConfig(nextConfig)
-        _uiState.update { it.copy(config = nextConfig, matrix = nextMatrix, activePresetId = null) }
+        _uiState.update {
+            it.copy(
+                config = nextConfig,
+                matrix = nextMatrix,
+                maxRadiusMatrix = nextMax,
+                minRadiusMatrix = nextMin,
+                activePresetId = null,
+            )
+        }
+    }
+
+    private fun symmetrizeFloatMatrix(mat: List<Float>, s: Int): List<Float> {
+        if (mat.size != s * s) return mat
+        val arr = mat.toFloatArray()
+        for (i in 0 until s) {
+            for (j in i + 1 until s) {
+                val avg = ((arr[i * s + j] + arr[j * s + i]) * 0.5f).roundToInt().toFloat()
+                arr[i * s + j] = avg
+                arr[j * s + i] = avg
+            }
+        }
+        return arr.toList()
     }
 
     fun selectMatrixCell(row: Int, col: Int) {
@@ -250,15 +447,52 @@ class ParticleViewModel : ViewModel() {
         val state = _uiState.value
         val s = state.config.speciesCount
         if (row !in 0 until s || col !in 0 until s) return
-        val snapped = ((value * 20f).roundToInt() / 20f).coerceIn(-1f, 1f)
-        val mutable = state.matrix.toMutableList()
-        if (mutable.size != s * s) return
-        mutable[row * s + col] = snapped
-        if (state.config.symmetricMatrix) {
-            mutable[col * s + row] = snapped
+        val idx = row * s + col
+        val symIdx = col * s + row
+        val symmetric = state.config.symmetricMatrix
+
+        when (state.matrixEditMode) {
+            MatrixEditMode.FORCE -> {
+                val snapped = ((value * 20f).roundToInt() / 20f).coerceIn(-1f, 1f)
+                val mutable = state.matrix.toMutableList()
+                if (mutable.size != s * s) return
+                mutable[idx] = snapped
+                if (symmetric) mutable[symIdx] = snapped
+                engine.setMatrix(mutable, s)
+                _uiState.update { it.copy(matrix = mutable, activePresetId = null) }
+            }
+            MatrixEditMode.MAX_RADIUS -> {
+                val snapped = value.roundToInt().toFloat().coerceIn(30f, 240f)
+                val mutableMax = state.maxRadiusMatrix.toMutableList()
+                val mutableMin = state.minRadiusMatrix.toMutableList()
+                if (mutableMax.size != s * s || mutableMin.size != s * s) return
+                mutableMax[idx] = snapped
+                mutableMin[idx] = mutableMin[idx].coerceAtMost((snapped * 0.85f).coerceAtLeast(10f))
+                if (symmetric) {
+                    mutableMax[symIdx] = snapped
+                    mutableMin[symIdx] = mutableMin[symIdx].coerceAtMost((snapped * 0.85f).coerceAtLeast(10f))
+                }
+                engine.setMaxRadiusMatrix(mutableMax, s)
+                engine.setMinRadiusMatrix(mutableMin, s)
+                _uiState.update {
+                    it.copy(maxRadiusMatrix = mutableMax, minRadiusMatrix = mutableMin, activePresetId = null)
+                }
+            }
+            MatrixEditMode.MIN_RADIUS -> {
+                val mutableMax = state.maxRadiusMatrix
+                val mutableMin = state.minRadiusMatrix.toMutableList()
+                if (mutableMax.size != s * s || mutableMin.size != s * s) return
+                val cap = (mutableMax[idx] * 0.85f).coerceAtLeast(10f)
+                val snapped = value.roundToInt().toFloat().coerceIn(5f, cap)
+                mutableMin[idx] = snapped
+                if (symmetric) {
+                    val symCap = (mutableMax[symIdx] * 0.85f).coerceAtLeast(10f)
+                    mutableMin[symIdx] = snapped.coerceAtMost(symCap)
+                }
+                engine.setMinRadiusMatrix(mutableMin, s)
+                _uiState.update { it.copy(minRadiusMatrix = mutableMin, activePresetId = null) }
+            }
         }
-        engine.setMatrix(mutable, s)
-        _uiState.update { it.copy(matrix = mutable, activePresetId = null) }
     }
 
     fun setSpeciesCount(count: Int) {
@@ -266,19 +500,37 @@ class ParticleViewModel : ViewModel() {
         val state = _uiState.value
         val oldCount = state.config.speciesCount
         if (clamped == oldCount) return
-        val resized = ParticlePresets.resizeMatrix(
+        val resizedForce = ParticlePresets.resizeMatrix(
             current = state.matrix,
             oldCount = oldCount,
             newCount = clamped,
             symmetric = state.config.symmetricMatrix,
         )
+        val resizedMax = ParticlePresets.resizeRadiusMatrix(
+            current = state.maxRadiusMatrix,
+            oldCount = oldCount,
+            newCount = clamped,
+            defaultValue = state.config.rMax,
+            symmetric = state.config.symmetricMatrix,
+        )
+        val resizedMin = ParticlePresets.resizeRadiusMatrix(
+            current = state.minRadiusMatrix,
+            oldCount = oldCount,
+            newCount = clamped,
+            defaultValue = state.config.rMin,
+            symmetric = state.config.symmetricMatrix,
+        )
         val nextConfig = state.config.copy(speciesCount = clamped)
-        engine.setMatrix(resized, clamped)
+        engine.setMatrix(resizedForce, clamped)
+        engine.setMaxRadiusMatrix(resizedMax, clamped)
+        engine.setMinRadiusMatrix(resizedMin, clamped)
         engine.updateConfig(nextConfig)
         _uiState.update {
             it.copy(
                 config = nextConfig,
-                matrix = resized,
+                matrix = resizedForce,
+                maxRadiusMatrix = resizedMax,
+                minRadiusMatrix = resizedMin,
                 selectedCellRow = it.selectedCellRow.coerceAtMost(clamped - 1),
                 selectedCellCol = it.selectedCellCol.coerceAtMost(clamped - 1),
                 activePresetId = null,
@@ -292,11 +544,67 @@ class ParticleViewModel : ViewModel() {
     }
 
     fun setRMax(rMax: Float) {
-        updateConfig { it.copy(rMax = rMax.coerceIn(45f, 220f)) }
+        val safeMax = rMax.coerceIn(45f, 220f)
+        val state = _uiState.value
+        val safeMin = min(state.config.rMin, safeMax * 0.85f).coerceAtLeast(5f)
+        val nextBeta = (safeMin / safeMax).coerceIn(0.05f, 0.85f)
+        val s = state.config.speciesCount
+        val uniformMax = ParticlePresets.uniformMatrix(s, safeMax)
+        val clampedMin = state.minRadiusMatrix.map { it.coerceAtMost((safeMax * 0.85f).coerceAtLeast(10f)) }
+        engine.setMaxRadiusMatrix(uniformMax, s)
+        engine.setMinRadiusMatrix(clampedMin, s)
+        val nextCfg = state.config.copy(rMax = safeMax, rMin = safeMin, beta = nextBeta)
+        engine.updateConfig(nextCfg)
+        _uiState.update {
+            it.copy(
+                config = nextCfg,
+                maxRadiusMatrix = uniformMax,
+                minRadiusMatrix = clampedMin,
+                activePresetId = null,
+            )
+        }
+    }
+
+    fun setRMin(rMin: Float) {
+        val state = _uiState.value
+        val safeMax = state.config.rMax.coerceIn(45f, 220f)
+        val maxAllowed = (safeMax * 0.85f).coerceAtLeast(10f)
+        val safeMin = rMin.coerceIn(5f, maxAllowed)
+        val nextBeta = (safeMin / safeMax).coerceIn(0.05f, 0.85f)
+        val s = state.config.speciesCount
+        val nextMinMatrix = state.maxRadiusMatrix.map { pairMax ->
+            safeMin.coerceAtMost((pairMax * 0.85f).coerceAtLeast(10f))
+        }
+        engine.setMinRadiusMatrix(nextMinMatrix, s)
+        val nextCfg = state.config.copy(rMin = safeMin, beta = nextBeta)
+        engine.updateConfig(nextCfg)
+        _uiState.update {
+            it.copy(
+                config = nextCfg,
+                minRadiusMatrix = nextMinMatrix,
+                activePresetId = null,
+            )
+        }
     }
 
     fun setBeta(beta: Float) {
-        updateConfig { it.copy(beta = beta.coerceIn(0.05f, 0.75f)) }
+        val safeBeta = beta.coerceIn(0.05f, 0.75f)
+        val state = _uiState.value
+        val safeMin = (state.config.rMax * safeBeta).coerceIn(5f, (state.config.rMax * 0.85f).coerceAtLeast(10f))
+        val s = state.config.speciesCount
+        val nextMinMatrix = state.maxRadiusMatrix.map { pairMax ->
+            safeMin.coerceAtMost((pairMax * 0.85f).coerceAtLeast(10f))
+        }
+        engine.setMinRadiusMatrix(nextMinMatrix, s)
+        val nextCfg = state.config.copy(beta = safeBeta, rMin = safeMin)
+        engine.updateConfig(nextCfg)
+        _uiState.update {
+            it.copy(
+                config = nextCfg,
+                minRadiusMatrix = nextMinMatrix,
+                activePresetId = null,
+            )
+        }
     }
 
     fun setForceFactor(forceFactor: Float) {

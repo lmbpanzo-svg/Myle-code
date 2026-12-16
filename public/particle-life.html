@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Particle Life — Emergent Simulation Lab</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -50,12 +50,13 @@
 
     .hud-top {
       position: fixed;
-      top: 12px;
-      left: 12px;
-      right: 12px;
+      top: max(12px, env(safe-area-inset-top));
+      left: max(12px, env(safe-area-inset-left));
+      right: max(12px, env(safe-area-inset-right));
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 8px;
       pointer-events: none;
       z-index: 20;
     }
@@ -118,9 +119,9 @@
 
     .bottom-stack {
       position: fixed;
-      bottom: 12px;
-      left: 12px;
-      right: 12px;
+      bottom: max(12px, env(safe-area-inset-bottom));
+      left: max(12px, env(safe-area-inset-left));
+      right: max(12px, env(safe-area-inset-right));
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -312,6 +313,85 @@
       cursor: pointer;
     }
 
+    input[type="range"].hue-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 14px;
+      border-radius: 999px;
+      border: 1px solid var(--outline);
+      background: linear-gradient(to right, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000);
+      outline: none;
+    }
+
+    input[type="range"].hue-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: var(--hue-thumb, #22d3ee);
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 0 8px rgba(0, 0, 0, 0.65);
+      cursor: pointer;
+    }
+
+    input[type="range"].hue-slider::-moz-range-thumb {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: var(--hue-thumb, #22d3ee);
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 0 8px rgba(0, 0, 0, 0.65);
+      cursor: pointer;
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(6, 10, 20, 0.72);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 60;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 400px;
+      max-height: calc(100vh - 24px);
+      overflow-y: auto;
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 20px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    }
+
+    .text-input {
+      width: 100%;
+      background: var(--void);
+      border: 1px solid var(--outline);
+      border-radius: 12px;
+      padding: 10px 12px;
+      color: var(--text-primary);
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 14px;
+      outline: none;
+    }
+
+    .text-input:focus {
+      border-color: var(--cyan);
+    }
+
     .switch-row {
       display: flex;
       justify-content: space-between;
@@ -427,6 +507,101 @@
       opacity: 0;
       pointer-events: none !important;
     }
+
+    /* Landscape layout: right-docked sheets & compact single-row controls */
+    @media (orientation: landscape) and (max-height: 620px) {
+      .hud-top {
+        top: max(8px, env(safe-area-inset-top));
+      }
+      body.sheet-open .hud-top {
+        padding-right: calc(min(420px, 47vw) + 14px);
+      }
+      body.sheet-open .species-dots {
+        display: none;
+      }
+      .telemetry-pill {
+        padding: 6px 10px;
+        font-size: 11px;
+        white-space: nowrap;
+      }
+      .icon-circle {
+        width: 38px;
+        height: 38px;
+      }
+      #downloadApkBtn {
+        height: 38px !important;
+        padding: 0 10px !important;
+        font-size: 11px;
+      }
+      .bottom-stack {
+        bottom: max(8px, env(safe-area-inset-bottom));
+      }
+      #hudBottomControls {
+        flex-direction: row !important;
+        justify-content: space-between !important;
+        align-items: center !important;
+        gap: 8px !important;
+        max-width: 1080px;
+      }
+      .tool-strip {
+        flex: 1 1 auto;
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+        overflow-x: auto;
+        max-width: none;
+        scrollbar-width: none;
+        padding-bottom: 1px;
+      }
+      .tool-strip::-webkit-scrollbar {
+        display: none;
+      }
+      .tool-strip .pill-btn {
+        padding: 6px 9px;
+        font-size: 11px;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+      .dock {
+        width: auto;
+        max-width: none;
+        flex-shrink: 0;
+        padding: 4px 6px;
+        border-radius: 18px;
+        gap: 2px;
+      }
+      .play-btn {
+        padding: 7px 11px;
+        min-height: 36px;
+        font-size: 12px;
+      }
+      .dock-btn {
+        min-width: 44px;
+        padding: 5px 7px;
+        font-size: 10px;
+      }
+      .sheet-card {
+        position: fixed;
+        top: max(8px, env(safe-area-inset-top));
+        right: max(10px, env(safe-area-inset-right));
+        bottom: calc(64px + env(safe-area-inset-bottom));
+        width: min(420px, 47vw);
+        max-height: none;
+        z-index: 25;
+        padding: 12px 14px;
+      }
+    }
+
+    @media (orientation: landscape) and (min-height: 621px) and (min-width: 820px) {
+      .sheet-card {
+        position: fixed;
+        top: max(68px, calc(env(safe-area-inset-top) + 60px));
+        right: max(16px, env(safe-area-inset-right));
+        bottom: calc(132px + env(safe-area-inset-bottom));
+        width: min(430px, 42vw);
+        max-height: none;
+        z-index: 25;
+      }
+    }
   </style>
 </head>
 <body>
@@ -452,21 +627,28 @@
       <div class="sheet-header">
         <div>
           <div class="sheet-title">Interaction Matrix</div>
-          <div class="sheet-subtitle">Row species force toward column species</div>
+          <div class="sheet-subtitle" id="matrixSubtitle">Row species force toward column species</div>
         </div>
         <button class="close-btn" data-close-sheet>✕</button>
       </div>
+      <div class="chip-row" style="gap:8px;">
+        <button class="pill-btn active-emerald" data-matrix-mode="FORCE" style="flex:1; justify-content:center;">Force</button>
+        <button class="pill-btn" data-matrix-mode="MAX_RADIUS" style="flex:1; justify-content:center;">Max Radius</button>
+        <button class="pill-btn" data-matrix-mode="MIN_RADIUS" style="flex:1; justify-content:center;">Min Radius</button>
+      </div>
       <div class="chip-row">
+        <button class="pill-btn active-emerald" id="btnMatrixCustomPreset">★ Custom Preset</button>
         <button class="pill-btn" id="btnRandomMatrix">🎲 Randomize</button>
         <button class="pill-btn" id="btnSnakeMatrix">🐍 Snakes</button>
         <button class="pill-btn" id="btnClusterMatrix">⚛ Clusters</button>
         <button class="pill-btn" id="btnZeroMatrix">∅ Zero</button>
+        <button class="pill-btn" id="btnResetRadiusGlobal" style="display:none;">↻ Match Global</button>
       </div>
       <div class="section-card">
         <label class="switch-row">
           <div>
             <div><strong>Symmetric Matrix (Aᵢⱼ = Aⱼᵢ)</strong></div>
-            <div class="switch-sub" id="symmetrySubtitle">Asymmetric forces enable chasing &amp; self-propulsion</div>
+            <div class="switch-sub" id="symmetrySubtitle">Asymmetric forces &amp; radii per direction</div>
           </div>
           <input type="checkbox" id="chkSymmetry" />
         </label>
@@ -481,13 +663,7 @@
         </div>
         <canvas id="forceCurveCanvas" width="480" height="140"></canvas>
         <input type="range" id="sliderCellVal" min="-1" max="1" step="0.05" value="0.75" />
-        <div class="chip-row" style="justify-content: space-between;">
-          <button class="pill-btn quick-val" data-val="-1">-1.0</button>
-          <button class="pill-btn quick-val" data-val="-0.5">-0.5</button>
-          <button class="pill-btn quick-val" data-val="0">0.0</button>
-          <button class="pill-btn quick-val" data-val="0.5">+0.5</button>
-          <button class="pill-btn quick-val" data-val="1">+1.0</button>
-        </div>
+        <div class="chip-row" id="quickValuesRow" style="justify-content: space-between;"></div>
       </div>
     </div>
 
@@ -518,6 +694,10 @@
         <div class="slider-row">
           <div class="slider-labels"><span>Max Radius (r_max)</span><span class="slider-val" id="valRMax">115 u</span></div>
           <input type="range" id="slRMax" min="45" max="220" step="1" value="115" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-labels"><span>Min Radius (r_min)</span><span class="slider-val" id="valRMin">35 u</span></div>
+          <input type="range" id="slRMin" min="5" max="185" step="1" value="35" />
         </div>
         <div class="slider-row">
           <div class="slider-labels"><span>Core Repulsion (β)</span><span class="slider-val" id="valBeta">0.30</span></div>
@@ -601,8 +781,23 @@
           <div class="section-title" style="margin:0;">Species Colors</div>
           <button class="pill-btn" id="btnResetSpeciesColors" style="padding:4px 10px; font-size:11px;">↺ Reset</button>
         </div>
-        <div class="switch-sub">Tap any species swatch to pick a custom color</div>
+        <div class="switch-sub">Tap a species to adjust hue or pick any exact color</div>
         <div class="chip-row" id="speciesColorPickers" style="gap:8px;"></div>
+        <div class="slider-row" style="margin-top:4px;">
+          <div class="slider-labels">
+            <span id="selectedSpeciesColorLabel">Species 1</span>
+            <span class="slider-val" id="valSpeciesHue">349°</span>
+          </div>
+          <input type="range" id="slSpeciesHue" class="hue-slider" min="0" max="360" step="1" value="349" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-labels"><span>Saturation</span><span class="slider-val" id="valSpeciesSat">70%</span></div>
+          <input type="range" id="slSpeciesSat" min="0" max="100" step="1" value="70" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-labels"><span>Brightness</span><span class="slider-val" id="valSpeciesVal">100%</span></div>
+          <input type="range" id="slSpeciesVal" min="20" max="100" step="1" value="100" />
+        </div>
       </div>
     </div>
 
@@ -611,9 +806,13 @@
       <div class="sheet-header">
         <div>
           <div class="sheet-title">Emergent Presets</div>
-          <div class="sheet-subtitle">Curated interaction rules demonstrating life-like behaviors</div>
+          <div class="sheet-subtitle">Curated &amp; custom simulation rulesets</div>
         </div>
         <button class="close-btn" data-close-sheet>✕</button>
+      </div>
+      <div class="chip-row" style="gap:8px;">
+        <button class="pill-btn active-emerald" id="btnAddPresetSheet" style="flex:1; justify-content:center; padding:9px;">＋ Add Preset</button>
+        <button class="pill-btn active-cyan" id="btnRestorePresets" style="display:none; padding:9px 12px;">↺ Restore</button>
       </div>
       <div id="presetsList" style="display:flex; flex-direction:column; gap:10px;"></div>
     </div>
@@ -637,6 +836,25 @@
         <button class="dock-btn" id="btnOpenPhysics"><span>⚙</span><span>Physics</span></button>
         <button class="dock-btn" id="btnOpenPresets"><span>✦</span><span>Presets</span></button>
       </div>
+    </div>
+  </div>
+
+  <!-- Custom Preset Modal -->
+  <div id="customPresetModal" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="sheet-header">
+        <div>
+          <div class="sheet-title" style="font-size:17px;">Custom Presets</div>
+          <div class="sheet-subtitle">Save current Force, Max/Min Radius matrices, colors &amp; physics</div>
+        </div>
+        <button class="close-btn" id="btnClosePresetModal">✕</button>
+      </div>
+      <input type="text" id="customPresetNameInput" class="text-input" placeholder="Preset name (e.g. Solar Rings)" maxlength="40" />
+      <div class="chip-row" style="justify-content:flex-end;">
+        <button class="pill-btn" id="btnCancelPresetModal">Cancel</button>
+        <button class="pill-btn active-emerald" id="btnSavePresetModal">＋ Add Preset</button>
+      </div>
+      <div id="modalCustomPresetsList" style="display:flex; flex-direction:column; gap:6px; max-height:32vh; overflow-y:auto;"></div>
     </div>
   </div>
 
@@ -775,11 +993,36 @@
         },
       ];
 
+      const STORAGE_CUSTOM_PRESETS = 'particle_life_custom_presets_v1';
+      const STORAGE_REMOVED_BUILTINS = 'particle_life_removed_builtins_v1';
+      let customPresets = [];
+      let removedBuiltInIds = new Set();
+      try {
+        customPresets = JSON.parse(localStorage.getItem(STORAGE_CUSTOM_PRESETS) || '[]');
+        if (!Array.isArray(customPresets)) customPresets = [];
+      } catch (_) { customPresets = []; }
+      try {
+        const rem = JSON.parse(localStorage.getItem(STORAGE_REMOVED_BUILTINS) || '[]');
+        if (Array.isArray(rem)) removedBuiltInIds = new Set(rem);
+      } catch (_) { removedBuiltInIds = new Set(); }
+
+      function persistPresetsStorage() {
+        try {
+          localStorage.setItem(STORAGE_CUSTOM_PRESETS, JSON.stringify(customPresets));
+          localStorage.setItem(STORAGE_REMOVED_BUILTINS, JSON.stringify(Array.from(removedBuiltInIds)));
+        } catch (_) {}
+      }
+
+      function getAllPresets() {
+        return PRESETS.filter((p) => !removedBuiltInIds.has(p.id)).concat(customPresets);
+      }
+
       // Simulation State
       const state = {
         particleCount: 900,
         speciesCount: 6,
         rMax: 115,
+        rMin: 34.5,
         beta: 0.30,
         forceFactor: 12.5,
         frictionHalfLife: 0.045,
@@ -798,6 +1041,8 @@
         isPlaying: true,
         activeTool: 'ATTRACT',
         activeSheet: null,
+        matrixEditMode: 'FORCE',
+        selectedColorSpecies: 0,
         selectedRow: 0,
         selectedCol: 1,
         activePresetId: 'symbiosis',
@@ -821,6 +1066,8 @@
       let gridHead = new Int32Array(4096);
       const gridNext = new Int32Array(MAX_PARTICLES);
       const matrix = new Float32Array(MAX_SPECIES * MAX_SPECIES);
+      const maxRadiusMatrix = new Float32Array(MAX_SPECIES * MAX_SPECIES).fill(115);
+      const minRadiusMatrix = new Float32Array(MAX_SPECIES * MAX_SPECIES).fill(34.5);
 
       // Grouped coordinates for fast species batch rendering
       const speciesBucketsX = Array.from({ length: MAX_SPECIES }, () => new Float32Array(MAX_PARTICLES));
@@ -840,13 +1087,14 @@
       const ctx = canvas.getContext('2d', { alpha: false });
       const trailCanvas = document.createElement('canvas');
       const trailCtx = trailCanvas.getContext('2d');
-      let lastTrailZoom = 1, lastTrailPanX = 0, lastTrailPanY = 0, lastTrailWorldScale = 1;
+      let lastTrailZoom = 1, lastTrailPanX = 0, lastTrailPanY = 0, lastTrailWorldScale = 1, lastTrailWorldW = 1000, lastTrailWorldH = 1000;
 
-      function computeNormalizedForce(r, attraction, beta) {
-        if (r <= 0 || r >= 1) return 0;
-        if (r < beta) return r / beta - 1;
-        const denom = Math.max(0.001, 1 - beta);
-        return attraction * (1 - Math.abs(2 * r - 1 - beta) / denom);
+      function computePairForce(dist, attraction, rMin, rMax) {
+        if (dist <= 0 || dist >= rMax || rMax <= 0) return 0;
+        const safeMin = Math.min(rMax * 0.90, Math.max(1, rMin));
+        if (dist < safeMin) return dist / safeMin - 1;
+        const span = Math.max(1, rMax - safeMin);
+        return attraction * (1 - Math.abs(2 * dist - rMax - safeMin) / span);
       }
 
       function wrapCoord(v, max) {
@@ -961,18 +1209,49 @@
         }
       }
 
+      function setMaxRadiusValues(arr, sCount) {
+        for (let i = 0; i < sCount; i++) {
+          for (let j = 0; j < sCount; j++) {
+            const v = arr[i * sCount + j] ?? state.rMax;
+            maxRadiusMatrix[i * MAX_SPECIES + j] = Math.min(260, Math.max(25, v));
+          }
+        }
+      }
+
+      function setMinRadiusValues(arr, sCount) {
+        for (let i = 0; i < sCount; i++) {
+          for (let j = 0; j < sCount; j++) {
+            const v = arr[i * sCount + j] ?? state.rMin;
+            minRadiusMatrix[i * MAX_SPECIES + j] = Math.min(220, Math.max(4, v));
+          }
+        }
+      }
+
+      function extractSubMatrix(buf, sCount) {
+        const out = new Array(sCount * sCount);
+        for (let i = 0; i < sCount; i++) {
+          for (let j = 0; j < sCount; j++) out[i * sCount + j] = buf[i * MAX_SPECIES + j];
+        }
+        return out;
+      }
+
       function stepPhysics(dtSec) {
         const rawDt = Math.min(0.033, Math.max(0.001, dtSec)) * state.timeScale;
         const subSteps = rawDt > 0.022 ? 2 : 1;
         const subDt = rawDt / subSteps;
 
-        const rMax = state.rMax;
-        const rMaxSq = rMax * rMax;
-        const invRMax = 1 / rMax;
-        const beta = state.beta;
-        const invBeta = 1 / beta;
-        const invOneMinusBeta = 1 / Math.max(0.001, 1 - beta);
-        const accelScale = state.forceFactor * rMax;
+        const baseRMax = Math.min(300, Math.max(25, state.rMax));
+        const sCount = state.speciesCount;
+        let rMax = baseRMax;
+        for (let i = 0; i < sCount; i++) {
+          const rowOff = i * MAX_SPECIES;
+          for (let j = 0; j < sCount; j++) {
+            const pr = maxRadiusMatrix[rowOff + j];
+            if (pr > rMax) rMax = pr;
+          }
+        }
+        rMax = Math.min(300, Math.max(25, rMax));
+        const accelScale = state.forceFactor * baseRMax;
         const frictionFactor = Math.pow(0.5, subDt / Math.max(0.002, state.frictionHalfLife));
 
         const w = state.worldW;
@@ -984,7 +1263,7 @@
         const margin = Math.max(2, state.particleRadius);
 
         const crowdOn = state.crowdRepulsionEnabled;
-        const crowdRadius = Math.max(10, rMax * state.crowdRadiusFactor);
+        const crowdRadius = Math.max(10, baseRMax * state.crowdRadiusFactor);
         const crowdRadiusSq = crowdRadius * crowdRadius;
         const invCrowdRadius = 1 / crowdRadius;
         const crowdThresh = state.crowdThreshold;
@@ -1032,14 +1311,20 @@
                     if (dy > halfH) dy -= h; else if (dy < -halfH) dy += h;
                   }
                   const distSq = dx * dx + dy * dy;
-                  if (distSq < rMaxSq) {
+                  const pairIdx = typeOffset + types[j];
+                  const pairRMax = maxRadiusMatrix[pairIdx];
+                  if (distSq < pairRMax * pairRMax) {
                     if (distSq < crowdRadiusSq) localCount++;
                     if (distSq > 1e-4) {
                       const dist = Math.sqrt(distSq);
-                      const r = dist * invRMax;
-                      let f = r < beta
-                        ? r * invBeta - 1
-                        : matrix[typeOffset + types[j]] * (1 - Math.abs(2 * r - 1 - beta) * invOneMinusBeta);
+                      const pairRMin = Math.min(pairRMax * 0.90, Math.max(4, minRadiusMatrix[pairIdx]));
+                      let f;
+                      if (dist < pairRMin) {
+                        f = dist / pairRMin - 1;
+                      } else {
+                        const span = Math.max(1, pairRMax - pairRMin);
+                        f = matrix[pairIdx] * (1 - Math.abs(2 * dist - pairRMax - pairRMin) / span);
+                      }
                       if (crowdOn && distSq < crowdRadiusSq) {
                         const exI = densityI > crowdThresh ? densityI - crowdThresh : 0;
                         const dj = prevDensity[j];
@@ -1147,9 +1432,17 @@
         trailCanvas.width = Math.max(1, Math.floor(canvas.width * 0.5));
         trailCanvas.height = Math.max(1, Math.floor(canvas.height * 0.5));
         const oldW = state.worldW, oldH = state.worldH;
-        const newW = 1000 * state.worldScale;
-        const aspect = Math.min(3.0, Math.max(0.4, h / Math.max(1, w)));
-        const newH = newW * aspect;
+        const minWorld = 1000 * state.worldScale;
+        let newW, newH;
+        if (w >= h) {
+          const aspect = Math.min(3.2, Math.max(1.0, w / Math.max(1, h)));
+          newH = minWorld;
+          newW = minWorld * aspect;
+        } else {
+          const aspect = Math.min(3.2, Math.max(1.0, h / Math.max(1, w)));
+          newW = minWorld;
+          newH = minWorld * aspect;
+        }
         if (Math.abs(oldW - newW) > 0.5 || Math.abs(oldH - newH) > 0.5) {
           const sx = newW / oldW, sy = newH / oldH;
           for (let i = 0; i < state.particleCount; i++) {
@@ -1191,13 +1484,17 @@
             lastTrailZoom !== state.cameraZoom ||
             lastTrailPanX !== state.cameraPanX ||
             lastTrailPanY !== state.cameraPanY ||
-            lastTrailWorldScale !== state.worldScale
+            lastTrailWorldScale !== state.worldScale ||
+            lastTrailWorldW !== state.worldW ||
+            lastTrailWorldH !== state.worldH
           ) {
             trailCtx.clearRect(0, 0, trailCanvas.width, trailCanvas.height);
             lastTrailZoom = state.cameraZoom;
             lastTrailPanX = state.cameraPanX;
             lastTrailPanY = state.cameraPanY;
             lastTrailWorldScale = state.worldScale;
+            lastTrailWorldW = state.worldW;
+            lastTrailWorldH = state.worldH;
           }
           trailCtx.save();
           trailCtx.globalCompositeOperation = 'destination-out';
@@ -1413,6 +1710,7 @@
 
       function openSheet(name) {
         state.activeSheet = state.activeSheet === name ? null : name;
+        document.body.classList.toggle('sheet-open', Boolean(state.activeSheet));
         document.getElementById('matrixSheet').classList.toggle('open', state.activeSheet === 'MATRIX');
         document.getElementById('physicsSheet').classList.toggle('open', state.activeSheet === 'PHYSICS');
         document.getElementById('presetsSheet').classList.toggle('open', state.activeSheet === 'PRESETS');
@@ -1483,8 +1781,44 @@
         };
       });
 
-      // Matrix Editor & Force Curve
+      // Matrix Editor & Force Curve (Force, Max Radius, Min Radius)
+      function updateMatrixModeUI() {
+        document.querySelectorAll('[data-matrix-mode]').forEach((btn) => {
+          btn.className = 'pill-btn';
+          if (btn.dataset.matrixMode === state.matrixEditMode) {
+            btn.classList.add(
+              state.matrixEditMode === 'FORCE' ? 'active-emerald'
+              : state.matrixEditMode === 'MAX_RADIUS' ? 'active-cyan' : 'active-amber'
+            );
+          }
+        });
+        const isForce = state.matrixEditMode === 'FORCE';
+        document.getElementById('matrixSubtitle').textContent = isForce
+          ? 'Row species force toward column species'
+          : state.matrixEditMode === 'MAX_RADIUS'
+            ? 'Per-pair maximum interaction radius (u)'
+            : 'Per-pair core repulsion radius (u)';
+        document.getElementById('btnSnakeMatrix').style.display = isForce ? '' : 'none';
+        document.getElementById('btnClusterMatrix').style.display = isForce ? '' : 'none';
+        document.getElementById('btnZeroMatrix').style.display = isForce ? '' : 'none';
+        const resetRadiusBtn = document.getElementById('btnResetRadiusGlobal');
+        resetRadiusBtn.style.display = isForce ? 'none' : '';
+        if (!isForce) {
+          resetRadiusBtn.textContent = state.matrixEditMode === 'MAX_RADIUS'
+            ? `↻ Match Global (${Math.round(state.rMax)}u)`
+            : `↻ Match Global (${Math.round(state.rMin)}u)`;
+        }
+      }
+
+      document.querySelectorAll('[data-matrix-mode]').forEach((btn) => {
+        btn.onclick = () => {
+          state.matrixEditMode = btn.dataset.matrixMode;
+          renderMatrixEditor();
+        };
+      });
+
       function renderMatrixEditor() {
+        updateMatrixModeUI();
         const grid = document.getElementById('matrixGrid');
         const s = state.speciesCount;
         grid.style.gridTemplateColumns = `repeat(${s + 1}, auto)`;
@@ -1508,14 +1842,27 @@
           grid.appendChild(rDot);
 
           for (let c = 0; c < s; c++) {
-            const val = matrix[r * MAX_SPECIES + c];
+            const idx = r * MAX_SPECIES + c;
             const cell = document.createElement('button');
             cell.className = 'matrix-cell' + (r === state.selectedRow && c === state.selectedCol ? ' selected' : '');
-            const mag = Math.min(1, Math.abs(val));
-            cell.style.background = val > 0.03
-              ? `rgba(52, 211, 153, ${0.14 + mag * 0.55})`
-              : val < -0.03 ? `rgba(251, 113, 133, ${0.14 + mag * 0.55})` : '#0D1526';
-            cell.textContent = Math.abs(val) < 0.025 ? '0' : (val > 0 ? '+' : '') + val.toFixed(1);
+            if (state.matrixEditMode === 'FORCE') {
+              const val = matrix[idx];
+              const mag = Math.min(1, Math.abs(val));
+              cell.style.background = val > 0.03
+                ? `rgba(52, 211, 153, ${0.14 + mag * 0.55})`
+                : val < -0.03 ? `rgba(251, 113, 133, ${0.14 + mag * 0.55})` : '#0D1526';
+              cell.textContent = Math.abs(val) < 0.025 ? '0' : (val > 0 ? '+' : '') + val.toFixed(1);
+            } else if (state.matrixEditMode === 'MAX_RADIUS') {
+              const val = maxRadiusMatrix[idx];
+              const frac = Math.min(1, Math.max(0, (val - 30) / 210));
+              cell.style.background = `rgba(34, 211, 238, ${0.10 + frac * 0.48})`;
+              cell.textContent = `${Math.round(val)}`;
+            } else {
+              const val = minRadiusMatrix[idx];
+              const frac = Math.min(1, Math.max(0, (val - 5) / 140));
+              cell.style.background = `rgba(251, 191, 36, ${0.10 + frac * 0.48})`;
+              cell.textContent = `${Math.round(val)}`;
+            }
             cell.onclick = () => {
               state.selectedRow = r; state.selectedCol = c;
               renderMatrixEditor();
@@ -1526,61 +1873,160 @@
 
         const r = Math.min(state.selectedRow, s - 1);
         const c = Math.min(state.selectedCol, s - 1);
-        const selVal = matrix[r * MAX_SPECIES + c];
+        const pairIdx = r * MAX_SPECIES + c;
+        const pairAttr = matrix[pairIdx];
+        const pairRMax = Math.min(240, Math.max(30, maxRadiusMatrix[pairIdx]));
+        const maxMinAllowed = Math.max(10, pairRMax * 0.85);
+        const pairRMin = Math.min(maxMinAllowed, Math.max(5, minRadiusMatrix[pairIdx]));
+
         const rName = speciesColors[r].toUpperCase() === DEFAULT_SPECIES_COLORS[r].toUpperCase() ? SPECIES_NAMES[r] : `S${r + 1}`;
         const cName = speciesColors[c].toUpperCase() === DEFAULT_SPECIES_COLORS[c].toUpperCase() ? SPECIES_NAMES[c] : `S${c + 1}`;
         document.getElementById('selectedPairLabel').textContent = `${rName} → ${cName}`;
+
         const valEl = document.getElementById('selectedPairVal');
-        valEl.textContent = (selVal >= 0 ? '+' : '') + selVal.toFixed(2);
-        valEl.style.color = selVal > 0.05 ? '#34D399' : selVal < -0.05 ? '#FB7185' : '#94A3B8';
-        document.getElementById('sliderCellVal').value = selVal;
-        drawForceCurve(selVal, state.beta);
+        const slider = document.getElementById('sliderCellVal');
+        const quickRow = document.getElementById('quickValuesRow');
+        quickRow.innerHTML = '';
+        let quickVals = [];
+
+        if (state.matrixEditMode === 'FORCE') {
+          valEl.textContent = (pairAttr >= 0 ? '+' : '') + pairAttr.toFixed(2);
+          valEl.style.color = pairAttr > 0.05 ? '#34D399' : pairAttr < -0.05 ? '#FB7185' : '#94A3B8';
+          slider.min = '-1'; slider.max = '1'; slider.step = '0.05'; slider.value = pairAttr;
+          quickVals = [
+            { v: -1, label: '-1.0' }, { v: -0.5, label: '-0.5' }, { v: 0, label: '0.0' }, { v: 0.5, label: '+0.5' }, { v: 1, label: '+1.0' },
+          ];
+        } else if (state.matrixEditMode === 'MAX_RADIUS') {
+          valEl.textContent = `Max ${Math.round(pairRMax)} u`;
+          valEl.style.color = '#22D3EE';
+          slider.min = '30'; slider.max = '240'; slider.step = '1'; slider.value = pairRMax;
+          quickVals = [60, 90, 120, 160, 220].map((v) => ({ v, label: `${v}u` }));
+        } else {
+          valEl.textContent = `Min ${Math.round(pairRMin)} u`;
+          valEl.style.color = '#FBBF24';
+          slider.min = '5'; slider.max = String(Math.round(maxMinAllowed)); slider.step = '1'; slider.value = pairRMin;
+          quickVals = [10, 25, 40, 65, 90].filter((v) => v <= maxMinAllowed + 0.5).map((v) => ({ v, label: `${v}u` }));
+        }
+
+        quickVals.forEach((item) => {
+          const b = document.createElement('button');
+          b.className = 'pill-btn';
+          b.textContent = item.label;
+          b.onclick = () => updateSelectedCell(item.v);
+          quickRow.appendChild(b);
+        });
+
+        drawForceCurve(pairAttr, pairRMin, pairRMax);
       }
 
-      function drawForceCurve(attraction, beta) {
+      function drawForceCurve(attraction, rMin, rMax) {
         const fc = document.getElementById('forceCurveCanvas');
         const fctx = fc.getContext('2d');
         const w = fc.width, h = fc.height;
         const midY = h * 0.5, amp = h * 0.4;
+        const safeMax = Math.max(30, rMax);
+        const safeMin = Math.min(safeMax * 0.90, Math.max(4, rMin));
+        const beta = Math.min(0.90, Math.max(0.05, safeMin / safeMax));
         fctx.clearRect(0, 0, w, h);
 
         fctx.strokeStyle = '#223354'; fctx.lineWidth = 1.5;
         fctx.beginPath(); fctx.moveTo(0, midY); fctx.lineTo(w, midY); fctx.stroke();
 
-        const betaX = beta * w;
+        const minX = beta * w;
         fctx.save();
         fctx.setLineDash([6, 6]);
         fctx.strokeStyle = 'rgba(251, 113, 133, 0.6)';
-        fctx.beginPath(); fctx.moveTo(betaX, 0); fctx.lineTo(betaX, h); fctx.stroke();
+        fctx.beginPath(); fctx.moveTo(minX, 0); fctx.lineTo(minX, h); fctx.stroke();
         fctx.restore();
 
         fctx.strokeStyle = '#FB7185'; fctx.lineWidth = 3;
-        fctx.beginPath(); fctx.moveTo(0, midY + amp); fctx.lineTo(betaX, midY); fctx.stroke();
+        fctx.beginPath(); fctx.moveTo(0, midY + amp); fctx.lineTo(minX, midY); fctx.stroke();
 
         const peakX = ((1 + beta) * 0.5) * w;
-        const peakY = midY - computeNormalizedForce((1 + beta) * 0.5, attraction, beta) * amp;
+        const peakY = midY - computePairForce((safeMin + safeMax) * 0.5, attraction, safeMin, safeMax) * amp;
         const zoneColor = attraction > 0.05 ? '#34D399' : attraction < -0.05 ? '#FB7185' : '#94A3B8';
         fctx.strokeStyle = zoneColor;
-        fctx.beginPath(); fctx.moveTo(betaX, midY); fctx.lineTo(peakX, peakY); fctx.lineTo(w, midY); fctx.stroke();
+        fctx.beginPath(); fctx.moveTo(minX, midY); fctx.lineTo(peakX, peakY); fctx.lineTo(w, midY); fctx.stroke();
 
         fctx.fillStyle = zoneColor;
         fctx.beginPath(); fctx.arc(peakX, peakY, 4.5, 0, Math.PI * 2); fctx.fill();
+
+        fctx.font = '11px "JetBrains Mono", monospace';
+        fctx.fillStyle = '#FB7185'; fctx.fillText('0', 4, h - 6);
+        fctx.fillStyle = '#FBBF24'; fctx.fillText(`r_min=${Math.round(safeMin)}u`, Math.min(w - 150, Math.max(24, minX - 24)), h - 6);
+        fctx.fillStyle = '#22D3EE'; fctx.fillText(`r_max=${Math.round(safeMax)}u`, w - 76, h - 6);
       }
 
       function updateSelectedCell(v) {
-        const snapped = Math.round(v * 20) / 20;
-        matrix[state.selectedRow * MAX_SPECIES + state.selectedCol] = snapped;
-        if (state.symmetricMatrix) matrix[state.selectedCol * MAX_SPECIES + state.selectedRow] = snapped;
+        const r = state.selectedRow, c = state.selectedCol;
+        const idx = r * MAX_SPECIES + c;
+        const symIdx = c * MAX_SPECIES + r;
+        if (state.matrixEditMode === 'FORCE') {
+          const snapped = Math.round(v * 20) / 20;
+          matrix[idx] = snapped;
+          if (state.symmetricMatrix) matrix[symIdx] = snapped;
+        } else if (state.matrixEditMode === 'MAX_RADIUS') {
+          const snapped = Math.min(240, Math.max(30, Math.round(v)));
+          maxRadiusMatrix[idx] = snapped;
+          minRadiusMatrix[idx] = Math.min(minRadiusMatrix[idx], Math.max(10, snapped * 0.85));
+          if (state.symmetricMatrix) {
+            maxRadiusMatrix[symIdx] = snapped;
+            minRadiusMatrix[symIdx] = Math.min(minRadiusMatrix[symIdx], Math.max(10, snapped * 0.85));
+          }
+        } else {
+          const cap = Math.max(10, maxRadiusMatrix[idx] * 0.85);
+          const snapped = Math.min(cap, Math.max(5, Math.round(v)));
+          minRadiusMatrix[idx] = snapped;
+          if (state.symmetricMatrix) {
+            const symCap = Math.max(10, maxRadiusMatrix[symIdx] * 0.85);
+            minRadiusMatrix[symIdx] = Math.min(symCap, snapped);
+          }
+        }
         state.activePresetId = null;
         renderMatrixEditor();
       }
 
       document.getElementById('sliderCellVal').oninput = (e) => updateSelectedCell(parseFloat(e.target.value));
-      document.querySelectorAll('.quick-val').forEach((b) => {
-        b.onclick = () => updateSelectedCell(parseFloat(b.dataset.val));
-      });
       document.getElementById('btnRandomMatrix').onclick = () => {
-        setMatrixValues(randomMatrix(state.speciesCount, state.symmetricMatrix), state.speciesCount);
+        if (state.matrixEditMode === 'FORCE') {
+          setMatrixValues(randomMatrix(state.speciesCount, state.symmetricMatrix), state.speciesCount);
+        } else if (state.matrixEditMode === 'MAX_RADIUS') {
+          for (let i = 0; i < state.speciesCount; i++) {
+            for (let j = 0; j < state.speciesCount; j++) {
+              const v = (state.symmetricMatrix && j < i)
+                ? maxRadiusMatrix[j * MAX_SPECIES + i]
+                : Math.round(55 + Math.random() * 155);
+              maxRadiusMatrix[i * MAX_SPECIES + j] = v;
+              minRadiusMatrix[i * MAX_SPECIES + j] = Math.min(minRadiusMatrix[i * MAX_SPECIES + j], Math.max(10, v * 0.85));
+            }
+          }
+        } else {
+          for (let i = 0; i < state.speciesCount; i++) {
+            for (let j = 0; j < state.speciesCount; j++) {
+              const cap = Math.max(10, maxRadiusMatrix[i * MAX_SPECIES + j] * 0.85);
+              const v = (state.symmetricMatrix && j < i)
+                ? Math.min(cap, minRadiusMatrix[j * MAX_SPECIES + i])
+                : Math.min(cap, Math.round(10 + Math.random() * 75));
+              minRadiusMatrix[i * MAX_SPECIES + j] = v;
+            }
+          }
+        }
+        state.activePresetId = null;
+        renderMatrixEditor();
+      };
+      document.getElementById('btnResetRadiusGlobal').onclick = () => {
+        for (let i = 0; i < state.speciesCount; i++) {
+          for (let j = 0; j < state.speciesCount; j++) {
+            const idx = i * MAX_SPECIES + j;
+            if (state.matrixEditMode === 'MAX_RADIUS') {
+              maxRadiusMatrix[idx] = state.rMax;
+              minRadiusMatrix[idx] = Math.min(minRadiusMatrix[idx], Math.max(10, state.rMax * 0.85));
+            } else {
+              minRadiusMatrix[idx] = Math.min(Math.max(10, maxRadiusMatrix[idx] * 0.85), state.rMin);
+            }
+          }
+        }
+        state.activePresetId = null;
         renderMatrixEditor();
       };
       document.getElementById('btnSnakeMatrix').onclick = () => {
@@ -1604,8 +2050,13 @@
         if (state.symmetricMatrix) {
           for (let i = 0; i < state.speciesCount; i++) {
             for (let j = i + 1; j < state.speciesCount; j++) {
-              const avg = Math.round(((matrix[i * MAX_SPECIES + j] + matrix[j * MAX_SPECIES + i]) * 0.5) * 20) / 20;
-              matrix[i * MAX_SPECIES + j] = avg; matrix[j * MAX_SPECIES + i] = avg;
+              const a = i * MAX_SPECIES + j, b = j * MAX_SPECIES + i;
+              const avgF = Math.round(((matrix[a] + matrix[b]) * 0.5) * 20) / 20;
+              matrix[a] = avgF; matrix[b] = avgF;
+              const avgMax = Math.round((maxRadiusMatrix[a] + maxRadiusMatrix[b]) * 0.5);
+              maxRadiusMatrix[a] = avgMax; maxRadiusMatrix[b] = avgMax;
+              const avgMin = Math.round((minRadiusMatrix[a] + minRadiusMatrix[b]) * 0.5);
+              minRadiusMatrix[a] = avgMin; minRadiusMatrix[b] = avgMin;
             }
           }
         }
@@ -1625,16 +2076,65 @@
       document.getElementById('slSpecies').oninput = (e) => {
         const next = parseInt(e.target.value, 10);
         if (next !== state.speciesCount) {
+          const old = state.speciesCount;
           state.speciesCount = next;
+          for (let i = 0; i < next; i++) {
+            for (let j = 0; j < next; j++) {
+              if (i >= old || j >= old) {
+                maxRadiusMatrix[i * MAX_SPECIES + j] = state.rMax;
+                minRadiusMatrix[i * MAX_SPECIES + j] = state.rMin;
+              }
+            }
+          }
           for (let i = 0; i < state.particleCount; i++) types[i] %= next;
           state.selectedRow = Math.min(state.selectedRow, next - 1);
           state.selectedCol = Math.min(state.selectedCol, next - 1);
+          state.selectedColorSpecies = Math.min(state.selectedColorSpecies, next - 1);
           refreshSpeciesDots();
           syncControlsFromState();
         }
       };
-      document.getElementById('slRMax').oninput = (e) => { state.rMax = parseFloat(e.target.value); syncControlsFromState(); };
-      document.getElementById('slBeta').oninput = (e) => { state.beta = parseFloat(e.target.value); syncControlsFromState(); };
+      document.getElementById('slRMax').oninput = (e) => {
+        const nextMax = parseFloat(e.target.value);
+        state.rMax = nextMax;
+        state.rMin = Math.max(5, Math.min(state.rMin, nextMax * 0.85));
+        state.beta = Math.min(0.85, Math.max(0.05, state.rMin / nextMax));
+        for (let i = 0; i < MAX_SPECIES; i++) {
+          for (let j = 0; j < MAX_SPECIES; j++) {
+            maxRadiusMatrix[i * MAX_SPECIES + j] = nextMax;
+            minRadiusMatrix[i * MAX_SPECIES + j] = Math.min(minRadiusMatrix[i * MAX_SPECIES + j], Math.max(10, nextMax * 0.85));
+          }
+        }
+        state.activePresetId = null;
+        syncControlsFromState();
+      };
+      document.getElementById('slRMin').oninput = (e) => {
+        const maxAllowed = Math.max(10, state.rMax * 0.85);
+        const nextMin = Math.min(maxAllowed, Math.max(5, parseFloat(e.target.value)));
+        state.rMin = nextMin;
+        state.beta = Math.min(0.85, Math.max(0.05, nextMin / state.rMax));
+        for (let i = 0; i < MAX_SPECIES; i++) {
+          for (let j = 0; j < MAX_SPECIES; j++) {
+            const pairCap = Math.max(10, maxRadiusMatrix[i * MAX_SPECIES + j] * 0.85);
+            minRadiusMatrix[i * MAX_SPECIES + j] = Math.min(pairCap, nextMin);
+          }
+        }
+        state.activePresetId = null;
+        syncControlsFromState();
+      };
+      document.getElementById('slBeta').oninput = (e) => {
+        const nextBeta = parseFloat(e.target.value);
+        state.beta = nextBeta;
+        state.rMin = Math.max(5, Math.min(state.rMax * 0.85, state.rMax * nextBeta));
+        for (let i = 0; i < MAX_SPECIES; i++) {
+          for (let j = 0; j < MAX_SPECIES; j++) {
+            const pairCap = Math.max(10, maxRadiusMatrix[i * MAX_SPECIES + j] * 0.85);
+            minRadiusMatrix[i * MAX_SPECIES + j] = Math.min(pairCap, state.rMin);
+          }
+        }
+        state.activePresetId = null;
+        syncControlsFromState();
+      };
       document.getElementById('slForce').oninput = (e) => { state.forceFactor = parseFloat(e.target.value); syncControlsFromState(); };
       document.getElementById('slFriction').oninput = (e) => { state.frictionHalfLife = parseFloat(e.target.value); syncControlsFromState(); };
       document.getElementById('slSpeed').oninput = (e) => { state.timeScale = parseFloat(e.target.value); syncControlsFromState(); };
@@ -1653,6 +2153,83 @@
       document.getElementById('chkGlow').onchange = (e) => { state.glowEnabled = e.target.checked; };
       document.getElementById('chkTrails').onchange = (e) => { state.trailsEnabled = e.target.checked; syncControlsFromState(); };
       document.getElementById('slTrailLen').oninput = (e) => { state.trailPersistence = parseFloat(e.target.value); syncControlsFromState(); };
+
+      function hexToHsv(hex) {
+        const clean = hex.replace('#', '');
+        const r = parseInt(clean.slice(0, 2), 16) / 255;
+        const g = parseInt(clean.slice(2, 4), 16) / 255;
+        const b = parseInt(clean.slice(4, 6), 16) / 255;
+        const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+        let h = 0;
+        if (d > 0) {
+          if (max === r) h = ((g - b) / d) % 6;
+          else if (max === g) h = (b - r) / d + 2;
+          else h = (r - g) / d + 4;
+          h = Math.round(h * 60);
+          if (h < 0) h += 360;
+        }
+        const s = max === 0 ? 0 : d / max;
+        return { h, s, v: max };
+      }
+
+      function hsvToHex(h, s, v) {
+        const c = v * s;
+        const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+        const m = v - c;
+        let r = 0, g = 0, b = 0;
+        if (h < 60) { r = c; g = x; }
+        else if (h < 120) { r = x; g = c; }
+        else if (h < 180) { g = c; b = x; }
+        else if (h < 240) { g = x; b = c; }
+        else if (h < 300) { r = x; b = c; }
+        else { r = c; b = x; }
+        const toHex = (n) => Math.round((n + m) * 255).toString(16).padStart(2, '0');
+        return `#${toHex(r)}${toHex(g)}${toHex(b)}`.toUpperCase();
+      }
+
+      function syncHueBarUI() {
+        const idx = Math.min(state.selectedColorSpecies, state.speciesCount - 1);
+        const hex = speciesColors[idx];
+        const { h, s, v } = hexToHsv(hex);
+        const hueEl = document.getElementById('slSpeciesHue');
+        const satEl = document.getElementById('slSpeciesSat');
+        const valEl = document.getElementById('slSpeciesVal');
+        hueEl.value = h;
+        hueEl.style.setProperty('--hue-thumb', hsvToHex(h, 1, 1));
+        satEl.value = Math.round(s * 100);
+        valEl.value = Math.round(v * 100);
+        document.getElementById('selectedSpeciesColorLabel').textContent = `Species ${idx + 1} (${hex.toUpperCase()})`;
+        document.getElementById('valSpeciesHue').textContent = `${Math.round(h)}°`;
+        document.getElementById('valSpeciesHue').style.color = hsvToHex(h, 1, 1);
+        document.getElementById('valSpeciesSat').textContent = `${Math.round(s * 100)}%`;
+        document.getElementById('valSpeciesVal').textContent = `${Math.round(v * 100)}%`;
+      }
+
+      function applyHsvToSelectedSpecies(h, s, v) {
+        const idx = Math.min(state.selectedColorSpecies, state.speciesCount - 1);
+        speciesColors[idx] = hsvToHex(h, s, v);
+        refreshSpeciesDots();
+        renderSpeciesColorPickers();
+        renderPresetsList();
+        if (state.activeSheet === 'MATRIX') renderMatrixEditor();
+      }
+
+      document.getElementById('slSpeciesHue').oninput = (e) => {
+        const idx = Math.min(state.selectedColorSpecies, state.speciesCount - 1);
+        const cur = hexToHsv(speciesColors[idx]);
+        applyHsvToSelectedSpecies(parseFloat(e.target.value), Math.max(0.25, cur.s), Math.max(0.35, cur.v));
+      };
+      document.getElementById('slSpeciesSat').oninput = (e) => {
+        const idx = Math.min(state.selectedColorSpecies, state.speciesCount - 1);
+        const cur = hexToHsv(speciesColors[idx]);
+        applyHsvToSelectedSpecies(cur.h, parseFloat(e.target.value) / 100, cur.v);
+      };
+      document.getElementById('slSpeciesVal').oninput = (e) => {
+        const idx = Math.min(state.selectedColorSpecies, state.speciesCount - 1);
+        const cur = hexToHsv(speciesColors[idx]);
+        applyHsvToSelectedSpecies(cur.h, cur.s, parseFloat(e.target.value) / 100);
+      };
+
       document.getElementById('btnResetSpeciesColors').onclick = () => {
         speciesColors = [...DEFAULT_SPECIES_COLORS];
         refreshSpeciesDots();
@@ -1664,12 +2241,17 @@
       function renderSpeciesColorPickers() {
         const container = document.getElementById('speciesColorPickers');
         container.innerHTML = '';
+        const selectedIdx = Math.min(state.selectedColorSpecies, state.speciesCount - 1);
         for (let s = 0; s < state.speciesCount; s++) {
           const wrap = document.createElement('label');
-          wrap.className = 'pill-btn';
+          wrap.className = 'pill-btn' + (s === selectedIdx ? ' active-cyan' : '');
           wrap.style.padding = '5px 9px';
           wrap.style.gap = '6px';
-          wrap.title = `Customize Species ${s + 1} color`;
+          wrap.title = `Select or customize Species ${s + 1} color`;
+          wrap.onclick = () => {
+            state.selectedColorSpecies = s;
+            renderSpeciesColorPickers();
+          };
 
           const input = document.createElement('input');
           input.type = 'color';
@@ -1681,8 +2263,10 @@
           input.style.background = 'transparent';
           input.style.cursor = 'pointer';
           input.oninput = (e) => {
-            speciesColors[s] = e.target.value;
+            state.selectedColorSpecies = s;
+            speciesColors[s] = e.target.value.toUpperCase();
             refreshSpeciesDots();
+            syncHueBarUI();
             renderPresetsList();
             if (state.activeSheet === 'MATRIX') renderMatrixEditor();
           };
@@ -1694,6 +2278,7 @@
           wrap.appendChild(lbl);
           container.appendChild(wrap);
         }
+        syncHueBarUI();
       }
 
       function syncControlsFromState() {
@@ -1703,6 +2288,11 @@
         document.getElementById('slSpecies').value = state.speciesCount;
         document.getElementById('valRMax').textContent = `${Math.round(state.rMax)} u`;
         document.getElementById('slRMax').value = state.rMax;
+        const maxMinAllowed = Math.max(10, Math.round(state.rMax * 0.85));
+        const slRMin = document.getElementById('slRMin');
+        slRMin.max = String(maxMinAllowed);
+        slRMin.value = Math.min(maxMinAllowed, Math.round(state.rMin));
+        document.getElementById('valRMin').textContent = `${Math.round(state.rMin)} u`;
         document.getElementById('valBeta').textContent = state.beta.toFixed(2);
         document.getElementById('slBeta').value = state.beta;
         document.getElementById('valForce').textContent = state.forceFactor.toFixed(1);
@@ -1723,7 +2313,7 @@
 
         document.getElementById('chkSymmetry').checked = state.symmetricMatrix;
         document.getElementById('symmetrySubtitle').textContent = state.symmetricMatrix
-          ? 'Mutual forces (stable clusters)' : 'Asymmetric forces enable chasing & self-propulsion';
+          ? 'Mutual forces & radii' : 'Asymmetric forces & radii per direction';
         document.getElementById('valWorldScale').textContent = `${state.worldScale.toFixed(1)}x`;
         document.getElementById('slWorldScale').value = state.worldScale;
         document.getElementById('btnWrapMode').className = 'pill-btn' + (state.boundaryMode === 'WRAP' ? ' active-cyan' : '');
@@ -1758,47 +2348,186 @@
       }
 
       function applyPreset(p) {
+        const safeRMax = Math.min(220, Math.max(45, p.rMax || 115));
+        const rawRMin = p.rMin != null ? p.rMin : safeRMax * (p.beta || 0.3);
+        const safeRMin = Math.min(Math.max(10, safeRMax * 0.85), Math.max(5, rawRMin));
+        const safeScale = Math.min(3.0, Math.max(0.5, p.worldScale || 1.0));
         state.speciesCount = p.speciesCount;
         state.particleCount = p.particleCount;
-        state.rMax = p.rMax;
-        state.beta = p.beta;
+        state.rMax = safeRMax;
+        state.rMin = safeRMin;
+        state.beta = Math.min(0.85, Math.max(0.05, safeRMin / safeRMax));
         state.forceFactor = p.forceFactor;
         state.frictionHalfLife = p.frictionHalfLife;
         state.spawnPattern = p.spawnPattern;
         state.boundaryMode = p.boundaryMode;
         state.symmetricMatrix = p.symmetric;
+        state.worldScale = safeScale;
+        if (Array.isArray(p.speciesColors) && p.speciesColors.length >= 2) {
+          speciesColors = DEFAULT_SPECIES_COLORS.map((fallback, idx) => p.speciesColors[idx] || fallback);
+        }
         state.activePresetId = p.id;
         state.selectedRow = 0;
         state.selectedCol = Math.min(1, p.speciesCount - 1);
         setMatrixValues(p.matrix, p.speciesCount);
+        const expectedLen = p.speciesCount * p.speciesCount;
+        setMaxRadiusValues(
+          Array.isArray(p.maxRadiusMatrix) && p.maxRadiusMatrix.length === expectedLen
+            ? p.maxRadiusMatrix
+            : new Array(expectedLen).fill(safeRMax),
+          p.speciesCount
+        );
+        setMinRadiusValues(
+          Array.isArray(p.minRadiusMatrix) && p.minRadiusMatrix.length === expectedLen
+            ? p.minRadiusMatrix
+            : new Array(expectedLen).fill(safeRMin),
+          p.speciesCount
+        );
+        resizeCanvas();
         respawnParticles(p.spawnPattern);
         refreshSpeciesDots();
         syncControlsFromState();
         renderPresetsList();
+        if (state.activeSheet === 'MATRIX') renderMatrixEditor();
       }
+
+      function saveCustomPreset(name) {
+        const s = state.speciesCount;
+        const cleanName = (name || '').trim() || `Custom ${customPresets.length + 1}`;
+        const preset = {
+          id: `custom_${Date.now()}`,
+          name: cleanName,
+          subtitle: `Custom matrix & radius rules (${s} species)`,
+          tag: `Custom • ${s}sp`,
+          isCustom: true,
+          speciesCount: s,
+          particleCount: state.particleCount,
+          rMax: state.rMax,
+          rMin: state.rMin,
+          beta: state.beta,
+          forceFactor: state.forceFactor,
+          frictionHalfLife: state.frictionHalfLife,
+          spawnPattern: state.spawnPattern,
+          boundaryMode: state.boundaryMode,
+          symmetric: state.symmetricMatrix,
+          worldScale: state.worldScale,
+          speciesColors: [...speciesColors],
+          matrix: extractSubMatrix(matrix, s),
+          maxRadiusMatrix: extractSubMatrix(maxRadiusMatrix, s),
+          minRadiusMatrix: extractSubMatrix(minRadiusMatrix, s),
+        };
+        customPresets.push(preset);
+        state.activePresetId = preset.id;
+        persistPresetsStorage();
+        renderPresetsList();
+        renderModalCustomPresetsList();
+      }
+
+      function removePreset(id) {
+        const wasCustom = customPresets.some((p) => p.id === id);
+        if (wasCustom) {
+          customPresets = customPresets.filter((p) => p.id !== id);
+        } else {
+          removedBuiltInIds.add(id);
+        }
+        if (state.activePresetId === id) state.activePresetId = null;
+        persistPresetsStorage();
+        renderPresetsList();
+        renderModalCustomPresetsList();
+      }
+
+      function openCustomPresetModal() {
+        document.getElementById('customPresetNameInput').value = '';
+        renderModalCustomPresetsList();
+        document.getElementById('customPresetModal').classList.add('open');
+      }
+
+      function closeCustomPresetModal() {
+        document.getElementById('customPresetModal').classList.remove('open');
+      }
+
+      function renderModalCustomPresetsList() {
+        const box = document.getElementById('modalCustomPresetsList');
+        box.innerHTML = '';
+        if (customPresets.length === 0) return;
+        const hdr = document.createElement('div');
+        hdr.style.fontSize = '11px';
+        hdr.style.color = 'var(--cyan)';
+        hdr.textContent = 'Saved Custom Presets';
+        box.appendChild(hdr);
+        customPresets.forEach((p) => {
+          const row = document.createElement('div');
+          row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:10px;background:var(--elevated);border:1px solid var(--outline);cursor:pointer;';
+          row.onclick = () => { applyPreset(p); closeCustomPresetModal(); };
+          const nameSpan = document.createElement('span');
+          nameSpan.style.fontSize = '13px';
+          nameSpan.textContent = p.name;
+          const delBtn = document.createElement('button');
+          delBtn.className = 'pill-btn active-coral';
+          delBtn.style.padding = '3px 8px';
+          delBtn.style.fontSize = '11px';
+          delBtn.textContent = '🗑 Remove';
+          delBtn.onclick = (ev) => {
+            ev.stopPropagation();
+            removePreset(p.id);
+          };
+          row.appendChild(nameSpan);
+          row.appendChild(delBtn);
+          box.appendChild(row);
+        });
+      }
+
+      document.getElementById('btnMatrixCustomPreset').onclick = openCustomPresetModal;
+      document.getElementById('btnAddPresetSheet').onclick = openCustomPresetModal;
+      document.getElementById('btnClosePresetModal').onclick = closeCustomPresetModal;
+      document.getElementById('btnCancelPresetModal').onclick = closeCustomPresetModal;
+      document.getElementById('btnSavePresetModal').onclick = () => {
+        saveCustomPreset(document.getElementById('customPresetNameInput').value);
+        closeCustomPresetModal();
+      };
+      document.getElementById('btnRestorePresets').onclick = () => {
+        removedBuiltInIds.clear();
+        persistPresetsStorage();
+        renderPresetsList();
+      };
 
       function renderPresetsList() {
         const list = document.getElementById('presetsList');
         list.innerHTML = '';
-        PRESETS.forEach((p) => {
+        document.getElementById('btnRestorePresets').style.display = removedBuiltInIds.size > 0 ? 'inline-flex' : 'none';
+        const all = getAllPresets();
+        if (all.length === 0) {
+          list.innerHTML = '<div style="text-align:center;color:var(--text-secondary);font-size:12px;padding:16px;">No presets left. Tap Add Preset or Restore.</div>';
+          return;
+        }
+        all.forEach((p) => {
           const card = document.createElement('div');
           card.className = 'preset-card' + (state.activePresetId === p.id ? ' active' : '');
           card.onclick = () => applyPreset(p);
+          const pColors = Array.isArray(p.speciesColors) ? p.speciesColors : speciesColors;
           const dots = Array.from({ length: p.speciesCount }, (_, s) =>
-            `<span style="width:9px;height:9px;border-radius:50%;background:${speciesColors[s]};display:inline-block;"></span>`
+            `<span style="width:9px;height:9px;border-radius:50%;background:${pColors[s] || speciesColors[s]};display:inline-block;"></span>`
           ).join('');
+          const rMinLabel = Math.round(p.rMin != null ? p.rMin : (p.rMax || 115) * (p.beta || 0.3));
           card.innerHTML = `
             <div class="preset-top">
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                 <span class="preset-name">${p.name}</span>
-                <span class="preset-tag">${p.tag}</span>
+                <span class="preset-tag" style="${p.isCustom ? 'color:var(--emerald);' : ''}">${p.tag}</span>
               </div>
-              <span style="color:var(--cyan);font-size:14px;">${state.activePresetId === p.id ? '✓' : ''}</span>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span style="color:var(--cyan);font-size:14px;">${state.activePresetId === p.id ? '✓' : ''}</span>
+                <button class="pill-btn active-coral" data-remove-preset="${p.id}" style="padding:3px 8px;font-size:11px;" title="Remove preset">🗑</button>
+              </div>
             </div>
             <div style="font-size:12px;color:var(--text-secondary);">${p.subtitle}</div>
             <div style="display:flex;align-items:center;gap:5px;font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text-secondary);">
-              ${dots} <span>• ${p.particleCount} particles • ${p.boundaryMode === 'WRAP' ? 'Wraparound' : 'Bounce Walls'}</span>
+              ${dots} <span>• ${p.particleCount}p • r=${rMinLabel}–${Math.round(p.rMax)}u</span>
             </div>`;
+          card.querySelector('[data-remove-preset]').onclick = (ev) => {
+            ev.stopPropagation();
+            removePreset(p.id);
+          };
           list.appendChild(card);
         });
       }
@@ -1806,7 +2535,7 @@
       // Main Animation Loop
       window.addEventListener('resize', resizeCanvas);
       resizeCanvas();
-      applyPreset(PRESETS[0]);
+      applyPreset(getAllPresets()[0] || PRESETS[0]);
 
       let lastTime = performance.now();
       let fpsWindowStart = lastTime;

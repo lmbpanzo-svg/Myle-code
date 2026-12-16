@@ -32,11 +32,18 @@ enum class ActiveSheet {
     PRESETS,
 }
 
+enum class MatrixEditMode(val label: String) {
+    FORCE("Force"),
+    MAX_RADIUS("Max R"),
+    MIN_RADIUS("Min R"),
+}
+
 @Immutable
 data class SimulationConfig(
     val particleCount: Int = 850,
     val speciesCount: Int = 6,
     val rMax: Float = 115f,
+    val rMin: Float = 34.5f,
     val beta: Float = 0.30f,
     val forceFactor: Float = 12.0f,
     val frictionHalfLife: Float = 0.045f,
@@ -65,18 +72,28 @@ data class MatrixPreset(
     val particleCount: Int,
     val rMax: Float,
     val beta: Float,
+    val rMin: Float = (rMax * beta).coerceIn(5f, rMax * 0.85f),
     val forceFactor: Float,
     val frictionHalfLife: Float,
     val spawnPattern: SpawnPattern,
     val boundaryMode: BoundaryMode,
     val symmetric: Boolean,
     val matrix: List<Float>,
+    val maxRadiusMatrix: List<Float>? = null,
+    val minRadiusMatrix: List<Float>? = null,
+    val worldScale: Float = 1.0f,
+    val speciesColorArgbs: List<Int>? = null,
+    val isCustom: Boolean = false,
 )
 
 @Immutable
 data class ParticleLifeUiState(
     val config: SimulationConfig = SimulationConfig(),
     val matrix: List<Float> = emptyList(),
+    val maxRadiusMatrix: List<Float> = emptyList(),
+    val minRadiusMatrix: List<Float> = emptyList(),
+    val matrixEditMode: MatrixEditMode = MatrixEditMode.FORCE,
+    val presets: List<MatrixPreset> = emptyList(),
     val speciesColors: List<Color> = SpeciesPalette,
     val isPlaying: Boolean = true,
     val activeTool: TouchTool = TouchTool.ATTRACT,

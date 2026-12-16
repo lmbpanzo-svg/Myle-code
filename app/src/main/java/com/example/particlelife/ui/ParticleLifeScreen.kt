@@ -4,7 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,13 +19,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -66,6 +70,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
 import com.example.particlelife.model.ActiveSheet
+import com.example.particlelife.model.ParticleLifeUiState
 import com.example.particlelife.model.TouchTool
 import com.example.particlelife.ui.components.MatrixEditorSheet
 import com.example.particlelife.ui.components.ParticleCanvas
@@ -99,7 +104,12 @@ fun ParticleLifeApp(
             .fillMaxSize()
             .background(ObsidianVoid),
     ) {
-        val maxPanelHeight = (maxHeight * 0.58f).coerceAtLeast(280.dp)
+        val isLandscape = maxWidth > maxHeight
+        val isCompactHeight = maxHeight < 520.dp
+        val sheetOpen = state.activeSheet != ActiveSheet.NONE
+        val sideSheetWidth = (maxWidth * 0.47f).coerceIn(300.dp, 440.dp)
+        val maxPanelHeight = (maxHeight * 0.58f).coerceAtMost((maxHeight - 172.dp).coerceAtLeast(210.dp))
+        val landscapeBottomClearance = if (isCompactHeight) 74.dp else 86.dp
 
         // Full-bleed high-FPS simulation canvas
         ParticleCanvas(
@@ -125,8 +135,13 @@ fun ParticleLifeApp(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .padding(
+                    start = 12.dp,
+                    top = if (isCompactHeight) 6.dp else 8.dp,
+                    end = if (isLandscape && sheetOpen) sideSheetWidth + 20.dp else 12.dp,
+                    bottom = 6.dp,
+                ),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -176,84 +191,63 @@ fun ParticleLifeApp(
             }
         }
 
-        // Bottom Controls & Sheet Container
+        // Landscape Right-Side Parameter Sheet (keeps left canvas wide open!)
+        if (isLandscape) {
+            AnimatedVisibility(
+                visible = sheetOpen,
+                enter = slideInHorizontally(initialOffsetX = { it / 2 }) + fadeIn(),
+                exit = slideOutHorizontally(targetOffsetX = { it / 2 }) + fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End + WindowInsetsSides.Bottom))
+                    .padding(
+                        top = if (isCompactHeight) 6.dp else 10.dp,
+                        end = 12.dp,
+                        bottom = if (state.showHud) landscapeBottomClearance else 12.dp,
+                    ),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = ObsidianSurface.copy(alpha = 0.94f),
+                    tonalElevation = 8.dp,
+                    modifier = Modifier
+                        .width(sideSheetWidth)
+                        .heightIn(max = (maxHeight - 86.dp).coerceAtLeast(220.dp))
+                        .border(1.dp, ObsidianOutline, RoundedCornerShape(22.dp)),
+                ) {
+                    ActiveSheetContent(state = state, viewModel = viewModel)
+                }
+            }
+        }
+
+        // Bottom Controls & Portrait Sheet Container
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                .padding(horizontal = 12.dp, vertical = if (isCompactHeight) 6.dp else 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // Live-view frosted parameter sheet (keeps upper simulation visible while editing!)
-            AnimatedVisibility(
-                visible = state.activeSheet != ActiveSheet.NONE,
-                enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(),
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = ObsidianSurface.copy(alpha = 0.94f),
-                    tonalElevation = 8.dp,
-                    modifier = Modifier
-                        .widthIn(max = 560.dp)
-                        .fillMaxWidth()
-                        .heightIn(max = maxPanelHeight)
-                        .border(1.dp, ObsidianOutline, RoundedCornerShape(24.dp)),
+            if (!isLandscape) {
+                // Live-view frosted parameter sheet in Portrait (keeps upper simulation visible!)
+                AnimatedVisibility(
+                    visible = sheetOpen,
+                    enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
+                    exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(),
                 ) {
-                    when (state.activeSheet) {
-                        ActiveSheet.MATRIX -> MatrixEditorSheet(
-                            speciesCount = state.config.speciesCount,
-                            speciesColors = state.speciesColors,
-                            beta = state.config.beta,
-                            symmetricMatrix = state.config.symmetricMatrix,
-                            matrix = state.matrix,
-                            selectedRow = state.selectedCellRow,
-                            selectedCol = state.selectedCellCol,
-                            onSelectCell = viewModel::selectMatrixCell,
-                            onUpdateCell = viewModel::updateMatrixCell,
-                            onToggleSymmetry = viewModel::toggleSymmetry,
-                            onRandomize = viewModel::randomizeMatrix,
-                            onApplySnake = viewModel::applySnakeMatrix,
-                            onApplyCluster = viewModel::applyClusterMatrix,
-                            onZeroAll = viewModel::zeroMatrix,
-                            onClose = viewModel::closeSheet,
-                        )
-                        ActiveSheet.PHYSICS -> PhysicsControlSheet(
-                            config = state.config,
-                            speciesColors = state.speciesColors,
-                            onParticleCountChange = viewModel::setParticleCount,
-                            onSpeciesCountChange = viewModel::setSpeciesCount,
-                            onSpeciesColorChange = viewModel::setSpeciesColor,
-                            onResetSpeciesColors = viewModel::resetSpeciesColors,
-                            onRMaxChange = viewModel::setRMax,
-                            onBetaChange = viewModel::setBeta,
-                            onForceFactorChange = viewModel::setForceFactor,
-                            onFrictionHalfLifeChange = viewModel::setFrictionHalfLife,
-                            onTimeScaleChange = viewModel::setTimeScale,
-                            onBoundaryModeChange = viewModel::setBoundaryMode,
-                            onRespawnWithPattern = viewModel::respawnParticles,
-                            onParticleRadiusChange = viewModel::setParticleRadius,
-                            onToggleGlow = viewModel::toggleGlow,
-                            onToggleTrails = viewModel::toggleTrails,
-                            onTrailPersistenceChange = viewModel::setTrailPersistence,
-                            onToggleCrowdRepulsion = viewModel::toggleCrowdRepulsion,
-                            onCrowdThresholdChange = viewModel::setCrowdThreshold,
-                            onCrowdStrengthChange = viewModel::setCrowdStrength,
-                            onCrowdRadiusFactorChange = viewModel::setCrowdRadiusFactor,
-                            onWorldScaleChange = viewModel::setWorldScale,
-                            onClose = viewModel::closeSheet,
-                        )
-                        ActiveSheet.PRESETS -> PresetsSheet(
-                            activePresetId = state.activePresetId,
-                            speciesColors = state.speciesColors,
-                            onSelectPreset = {
-                                viewModel.applyPreset(it)
-                            },
-                            onClose = viewModel::closeSheet,
-                        )
-                        ActiveSheet.NONE -> Unit
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = ObsidianSurface.copy(alpha = 0.94f),
+                        tonalElevation = 8.dp,
+                        modifier = Modifier
+                            .widthIn(max = 560.dp)
+                            .fillMaxWidth()
+                            .heightIn(max = maxPanelHeight)
+                            .border(1.dp, ObsidianOutline, RoundedCornerShape(24.dp)),
+                    ) {
+                        ActiveSheetContent(state = state, viewModel = viewModel)
                     }
                 }
             }
@@ -264,149 +258,282 @@ fun ParticleLifeApp(
                 enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
                 exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(),
             ) {
-                Column(
-                    modifier = Modifier.widthIn(max = 560.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    // Touch Force Tools + Reset Camera Pill
-                    Row(
-                        modifier = Modifier
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        TouchToolPill(
-                            label = TouchTool.ATTRACT.label,
-                            icon = Icons.Rounded.CenterFocusStrong,
-                            selected = state.activeTool == TouchTool.ATTRACT,
-                            accent = LabCyan,
-                            onClick = { viewModel.selectTouchTool(TouchTool.ATTRACT) },
-                            testTag = "tool_attract",
-                        )
-                        TouchToolPill(
-                            label = TouchTool.REPEL.label,
-                            icon = Icons.Rounded.Waves,
-                            selected = state.activeTool == TouchTool.REPEL,
-                            accent = LabCoral,
-                            onClick = { viewModel.selectTouchTool(TouchTool.REPEL) },
-                            testTag = "tool_repel",
-                        )
-                        TouchToolPill(
-                            label = TouchTool.VORTEX.label,
-                            icon = Icons.Rounded.Cyclone,
-                            selected = state.activeTool == TouchTool.VORTEX,
-                            accent = LabAmber,
-                            onClick = { viewModel.selectTouchTool(TouchTool.VORTEX) },
-                            testTag = "tool_vortex",
-                        )
-                        TouchToolPill(
-                            label = TouchTool.SPAWN.label,
-                            icon = Icons.Rounded.AddCircleOutline,
-                            selected = state.activeTool == TouchTool.SPAWN,
-                            accent = LabEmerald,
-                            onClick = { viewModel.selectTouchTool(TouchTool.SPAWN) },
-                            testTag = "tool_add",
-                        )
-                        TouchToolPill(
-                            label = TouchTool.PAN_ZOOM.label,
-                            icon = Icons.Rounded.PanTool,
-                            selected = state.activeTool == TouchTool.PAN_ZOOM,
-                            accent = LabCyan,
-                            onClick = { viewModel.selectTouchTool(TouchTool.PAN_ZOOM) },
-                            testTag = "tool_pan",
-                        )
-
-                        if (state.cameraZoom != 1f || state.cameraPanX != 0f || state.cameraPanY != 0f) {
-                            TouchToolPill(
-                                label = String.format(Locale.US, "%.1fx", state.cameraZoom),
-                                icon = Icons.Rounded.ZoomOutMap,
-                                selected = true,
-                                accent = LabCyan,
-                                onClick = viewModel::resetCamera,
-                                testTag = "reset_camera_button",
-                            )
-                        }
-                    }
-
-                    // Primary Action Dock
+                if (isLandscape) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(ObsidianSurface.copy(alpha = 0.90f))
-                            .border(1.dp, ObsidianOutline, RoundedCornerShape(22.dp))
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
+                            .widthIn(max = 1040.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // Play / Pause Primary Pill
-                        Box(
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(if (state.isPlaying) LabCyan else LabEmerald)
-                                .clickable(onClick = viewModel::togglePlayPause)
-                                .padding(horizontal = 14.dp, vertical = 10.dp)
-                                .testTag("play_pause_button"),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = stringResource(R.string.cd_play_pause),
-                                tint = ObsidianVoid,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-
-                        DockActionButton(
-                            icon = Icons.Rounded.Refresh,
-                            label = "Spawn",
-                            contentDescription = stringResource(R.string.cd_reset_particles),
-                            active = false,
-                            onClick = { viewModel.respawnParticles() },
-                            testTag = "respawn_button",
+                        TouchToolStrip(
+                            state = state,
+                            viewModel = viewModel,
+                            compact = isCompactHeight,
+                            modifier = Modifier.weight(1f),
                         )
-
-                        DockActionButton(
-                            icon = Icons.Rounded.Casino,
-                            label = "Rules",
-                            contentDescription = stringResource(R.string.cd_randomize_rules),
-                            active = false,
-                            onClick = viewModel::randomizeMatrix,
-                            testTag = "randomize_rules_button",
+                        PrimaryActionDock(
+                            state = state,
+                            viewModel = viewModel,
+                            compact = isCompactHeight,
+                            modifier = Modifier.widthIn(max = if (isCompactHeight) 390.dp else 440.dp),
                         )
-
-                        DockActionButton(
-                            icon = Icons.Rounded.GridOn,
-                            label = "Matrix",
-                            contentDescription = stringResource(R.string.cd_matrix_editor),
-                            active = state.activeSheet == ActiveSheet.MATRIX,
-                            onClick = { viewModel.openSheet(ActiveSheet.MATRIX) },
-                            testTag = "open_matrix_button",
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.widthIn(max = 560.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TouchToolStrip(
+                            state = state,
+                            viewModel = viewModel,
+                            compact = false,
                         )
-
-                        DockActionButton(
-                            icon = Icons.Rounded.Tune,
-                            label = "Physics",
-                            contentDescription = stringResource(R.string.cd_physics_controls),
-                            active = state.activeSheet == ActiveSheet.PHYSICS,
-                            onClick = { viewModel.openSheet(ActiveSheet.PHYSICS) },
-                            testTag = "open_physics_button",
-                        )
-
-                        DockActionButton(
-                            icon = Icons.Rounded.AutoAwesome,
-                            label = "Presets",
-                            contentDescription = stringResource(R.string.cd_presets),
-                            active = state.activeSheet == ActiveSheet.PRESETS,
-                            onClick = { viewModel.openSheet(ActiveSheet.PRESETS) },
-                            testTag = "open_presets_button",
+                        PrimaryActionDock(
+                            state = state,
+                            viewModel = viewModel,
+                            compact = false,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ActiveSheetContent(
+    state: ParticleLifeUiState,
+    viewModel: ParticleViewModel,
+) {
+    when (state.activeSheet) {
+        ActiveSheet.MATRIX -> MatrixEditorSheet(
+            speciesCount = state.config.speciesCount,
+            speciesColors = state.speciesColors,
+            matrixEditMode = state.matrixEditMode,
+            symmetricMatrix = state.config.symmetricMatrix,
+            matrix = state.matrix,
+            maxRadiusMatrix = state.maxRadiusMatrix,
+            minRadiusMatrix = state.minRadiusMatrix,
+            globalRMax = state.config.rMax,
+            globalRMin = state.config.rMin,
+            customPresets = state.presets.filter { it.isCustom },
+            selectedRow = state.selectedCellRow,
+            selectedCol = state.selectedCellCol,
+            onMatrixEditModeChange = viewModel::setMatrixEditMode,
+            onSelectCell = viewModel::selectMatrixCell,
+            onUpdateCell = viewModel::updateMatrixCell,
+            onToggleSymmetry = viewModel::toggleSymmetry,
+            onRandomizeActive = viewModel::randomizeActiveMatrix,
+            onApplySnake = viewModel::applySnakeMatrix,
+            onApplyCluster = viewModel::applyClusterMatrix,
+            onZeroAll = viewModel::zeroMatrix,
+            onResetRadiusToGlobal = viewModel::resetActiveRadiusMatrixToGlobal,
+            onSaveCustomPreset = { name -> viewModel.saveCustomPreset(name) },
+            onSelectCustomPreset = viewModel::applyPreset,
+            onRemoveCustomPreset = viewModel::removePreset,
+            onClose = viewModel::closeSheet,
+        )
+        ActiveSheet.PHYSICS -> PhysicsControlSheet(
+            config = state.config,
+            speciesColors = state.speciesColors,
+            onParticleCountChange = viewModel::setParticleCount,
+            onSpeciesCountChange = viewModel::setSpeciesCount,
+            onSpeciesColorChange = viewModel::setSpeciesColor,
+            onResetSpeciesColors = viewModel::resetSpeciesColors,
+            onRMaxChange = viewModel::setRMax,
+            onRMinChange = viewModel::setRMin,
+            onBetaChange = viewModel::setBeta,
+            onForceFactorChange = viewModel::setForceFactor,
+            onFrictionHalfLifeChange = viewModel::setFrictionHalfLife,
+            onTimeScaleChange = viewModel::setTimeScale,
+            onBoundaryModeChange = viewModel::setBoundaryMode,
+            onRespawnWithPattern = viewModel::respawnParticles,
+            onParticleRadiusChange = viewModel::setParticleRadius,
+            onToggleGlow = viewModel::toggleGlow,
+            onToggleTrails = viewModel::toggleTrails,
+            onTrailPersistenceChange = viewModel::setTrailPersistence,
+            onToggleCrowdRepulsion = viewModel::toggleCrowdRepulsion,
+            onCrowdThresholdChange = viewModel::setCrowdThreshold,
+            onCrowdStrengthChange = viewModel::setCrowdStrength,
+            onCrowdRadiusFactorChange = viewModel::setCrowdRadiusFactor,
+            onWorldScaleChange = viewModel::setWorldScale,
+            onClose = viewModel::closeSheet,
+        )
+        ActiveSheet.PRESETS -> PresetsSheet(
+            presets = state.presets,
+            activePresetId = state.activePresetId,
+            speciesColors = state.speciesColors,
+            hasRemovedBuiltIns = viewModel.hasRemovedBuiltIns(),
+            onSelectPreset = {
+                viewModel.applyPreset(it)
+            },
+            onSaveCustomPreset = { name -> viewModel.saveCustomPreset(name) },
+            onRemovePreset = viewModel::removePreset,
+            onRestoreDefaults = viewModel::restoreDefaultPresets,
+            onClose = viewModel::closeSheet,
+        )
+        ActiveSheet.NONE -> Unit
+    }
+}
+
+@Composable
+private fun TouchToolStrip(
+    state: ParticleLifeUiState,
+    viewModel: ParticleViewModel,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TouchToolPill(
+            label = TouchTool.ATTRACT.label,
+            icon = Icons.Rounded.CenterFocusStrong,
+            selected = state.activeTool == TouchTool.ATTRACT,
+            accent = LabCyan,
+            compact = compact,
+            onClick = { viewModel.selectTouchTool(TouchTool.ATTRACT) },
+            testTag = "tool_attract",
+        )
+        TouchToolPill(
+            label = TouchTool.REPEL.label,
+            icon = Icons.Rounded.Waves,
+            selected = state.activeTool == TouchTool.REPEL,
+            accent = LabCoral,
+            compact = compact,
+            onClick = { viewModel.selectTouchTool(TouchTool.REPEL) },
+            testTag = "tool_repel",
+        )
+        TouchToolPill(
+            label = TouchTool.VORTEX.label,
+            icon = Icons.Rounded.Cyclone,
+            selected = state.activeTool == TouchTool.VORTEX,
+            accent = LabAmber,
+            compact = compact,
+            onClick = { viewModel.selectTouchTool(TouchTool.VORTEX) },
+            testTag = "tool_vortex",
+        )
+        TouchToolPill(
+            label = TouchTool.SPAWN.label,
+            icon = Icons.Rounded.AddCircleOutline,
+            selected = state.activeTool == TouchTool.SPAWN,
+            accent = LabEmerald,
+            compact = compact,
+            onClick = { viewModel.selectTouchTool(TouchTool.SPAWN) },
+            testTag = "tool_add",
+        )
+        TouchToolPill(
+            label = TouchTool.PAN_ZOOM.label,
+            icon = Icons.Rounded.PanTool,
+            selected = state.activeTool == TouchTool.PAN_ZOOM,
+            accent = LabCyan,
+            compact = compact,
+            onClick = { viewModel.selectTouchTool(TouchTool.PAN_ZOOM) },
+            testTag = "tool_pan",
+        )
+
+        if (state.cameraZoom != 1f || state.cameraPanX != 0f || state.cameraPanY != 0f) {
+            TouchToolPill(
+                label = String.format(Locale.US, "%.1fx", state.cameraZoom),
+                icon = Icons.Rounded.ZoomOutMap,
+                selected = true,
+                accent = LabCyan,
+                compact = compact,
+                onClick = viewModel::resetCamera,
+                testTag = "reset_camera_button",
+            )
+        }
+    }
+}
+
+@Composable
+private fun PrimaryActionDock(
+    state: ParticleLifeUiState,
+    viewModel: ParticleViewModel,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(if (compact) 18.dp else 22.dp))
+            .background(ObsidianSurface.copy(alpha = 0.90f))
+            .border(1.dp, ObsidianOutline, RoundedCornerShape(if (compact) 18.dp else 22.dp))
+            .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = if (compact) 4.dp else 6.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clip(RoundedCornerShape(if (compact) 14.dp else 16.dp))
+                .background(if (state.isPlaying) LabCyan else LabEmerald)
+                .clickable(onClick = viewModel::togglePlayPause)
+                .padding(horizontal = if (compact) 11.dp else 14.dp, vertical = if (compact) 8.dp else 10.dp)
+                .testTag("play_pause_button"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                contentDescription = stringResource(R.string.cd_play_pause),
+                tint = ObsidianVoid,
+                modifier = Modifier.size(if (compact) 20.dp else 22.dp),
+            )
+        }
+
+        DockActionButton(
+            icon = Icons.Rounded.Refresh,
+            label = "Spawn",
+            contentDescription = stringResource(R.string.cd_reset_particles),
+            active = false,
+            compact = compact,
+            onClick = { viewModel.respawnParticles() },
+            testTag = "respawn_button",
+        )
+
+        DockActionButton(
+            icon = Icons.Rounded.Casino,
+            label = "Rules",
+            contentDescription = stringResource(R.string.cd_randomize_rules),
+            active = false,
+            compact = compact,
+            onClick = viewModel::randomizeMatrix,
+            testTag = "randomize_rules_button",
+        )
+
+        DockActionButton(
+            icon = Icons.Rounded.GridOn,
+            label = "Matrix",
+            contentDescription = stringResource(R.string.cd_matrix_editor),
+            active = state.activeSheet == ActiveSheet.MATRIX,
+            compact = compact,
+            onClick = { viewModel.openSheet(ActiveSheet.MATRIX) },
+            testTag = "open_matrix_button",
+        )
+
+        DockActionButton(
+            icon = Icons.Rounded.Tune,
+            label = "Physics",
+            contentDescription = stringResource(R.string.cd_physics_controls),
+            active = state.activeSheet == ActiveSheet.PHYSICS,
+            compact = compact,
+            onClick = { viewModel.openSheet(ActiveSheet.PHYSICS) },
+            testTag = "open_physics_button",
+        )
+
+        DockActionButton(
+            icon = Icons.Rounded.AutoAwesome,
+            label = "Presets",
+            contentDescription = stringResource(R.string.cd_presets),
+            active = state.activeSheet == ActiveSheet.PRESETS,
+            compact = compact,
+            onClick = { viewModel.openSheet(ActiveSheet.PRESETS) },
+            testTag = "open_presets_button",
+        )
     }
 }
 
@@ -484,6 +611,7 @@ private fun TouchToolPill(
     icon: ImageVector,
     selected: Boolean,
     accent: Color,
+    compact: Boolean,
     onClick: () -> Unit,
     testTag: String,
 ) {
@@ -500,16 +628,16 @@ private fun TouchToolPill(
                 shape = RoundedCornerShape(16.dp),
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = if (compact) 6.dp else 8.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 5.dp),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = if (selected) accent else LabTextSecondary,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(if (compact) 15.dp else 16.dp),
         )
         Text(
             text = label,
@@ -525,6 +653,7 @@ private fun DockActionButton(
     label: String,
     contentDescription: String,
     active: Boolean,
+    compact: Boolean,
     onClick: () -> Unit,
     testTag: String,
 ) {
@@ -534,7 +663,7 @@ private fun DockActionButton(
             .clip(RoundedCornerShape(14.dp))
             .background(if (active) ObsidianElevated else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = if (compact) 4.dp else 6.dp)
             .testTag(testTag),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -543,7 +672,7 @@ private fun DockActionButton(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = if (active) LabCyan else LabTextPrimary,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(if (compact) 18.dp else 20.dp),
         )
         Text(
             text = label,

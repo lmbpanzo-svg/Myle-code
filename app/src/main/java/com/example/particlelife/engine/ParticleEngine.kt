@@ -54,6 +54,17 @@ class ParticleEngine(
                 attraction * (1f - abs(2f * r - 1f - beta) / denom)
             }
         }
+
+        fun computePairForce(dist: Float, attraction: Float, rMin: Float, rMax: Float): Float {
+            if (dist <= 0f || dist >= rMax || rMax <= 0f) return 0f
+            val safeMin = rMin.coerceIn(1f, rMax * 0.90f)
+            return if (dist < safeMin) {
+                dist / safeMin - 1f
+            } else {
+                val span = (rMax - safeMin).coerceAtLeast(1f)
+                attraction * (1f - abs(2f * dist - rMax - safeMin) / span)
+            }
+        }
     }
 
     // Struct-of-Arrays (SoA) particle state for cache locality & zero GC
@@ -69,8 +80,10 @@ class ParticleEngine(
     private var gridHead = IntArray(4096)
     private val gridNext = IntArray(MAX_PARTICLES)
 
-    // Flattened interaction matrix (MAX_SPECIES x MAX_SPECIES)
+    // Flattened interaction matrices (MAX_SPECIES x MAX_SPECIES)
     private val matrix = FloatArray(MAX_SPECIES * MAX_SPECIES)
+    private val maxRadiusMatrix = FloatArray(MAX_SPECIES * MAX_SPECIES) { 115f }
+    private val minRadiusMatrix = FloatArray(MAX_SPECIES * MAX_SPECIES) { 34.5f }
 
     // Active configuration & world state
     private var config = SimulationConfig()
@@ -129,6 +142,30 @@ class ParticleEngine(
             for (j in 0 until s) {
                 val idx = i * s + j
                 matrix[i * MAX_SPECIES + j] = if (idx < newMatrix.size) newMatrix[idx] else 0f
+            }
+        }
+    }
+
+    @Synchronized
+    fun setMaxRadiusMatrix(newMatrix: List<Float>, speciesCount: Int) {
+        val s = speciesCount.coerceIn(2, MAX_SPECIES)
+        for (i in 0 until s) {
+            for (j in 0 until s) {
+                val idx = i * s + j
+                val v = if (idx < newMatrix.size) newMatrix[idx] else config.rMax
+                maxRadiusMatrix[i * MAX_SPECIES + j] = v.coerceIn(25f, 260f)
+            }
+        }
+    }
+
+    @Synchronized
+    fun setMinRadiusMatrix(newMatrix: List<Float>, speciesCount: Int) {
+        val s = speciesCount.coerceIn(2, MAX_SPECIES)
+        for (i in 0 until s) {
+            for (j in 0 until s) {
+                val idx = i * s + j
+                val v = if (idx < newMatrix.size) newMatrix[idx] else config.rMin
+                minRadiusMatrix[i * MAX_SPECIES + j] = v.coerceIn(4f, 220f)
             }
         }
     }
@@ -326,6 +363,7 @@ class ParticleEngine(
         val rows: Int,
         val invCellW: Float,
         val invCellH: Float,
+        val baseRMax: Float,
         val rMax: Float,
         val beta: Float,
         val forceFactor: Float,
@@ -353,7 +391,17 @@ class ParticleEngine(
     }
 
     private fun prepareGrid(): GridParams {
-        val rMax = config.rMax.coerceIn(25f, 300f)
+        val sCount = config.speciesCount.coerceIn(2, MAX_SPECIES)
+        val baseRMax = config.rMax.coerceIn(25f, 300f)
+        var maxPairR = baseRMax
+        for (i in 0 until sCount) {
+            val rowOff = i * MAX_SPECIES
+            for (j in 0 until sCount) {
+                val pairR = maxRadiusMatrix[rowOff + j]
+                if (pairR > maxPairR) maxPairR = pairR
+            }
+        }
+        val rMax = maxPairR.coerceIn(25f, 300f)
         val w = worldW
         val h = worldH
         val cols = floor(w / rMax).toInt().coerceAtLeast(1)
@@ -378,12 +426,13 @@ class ParticleEngine(
 
         val halfLife = config.frictionHalfLife.coerceAtLeast(0.002f)
         val rawDt = 0.016f
-        val crowdRadius = (rMax * config.crowdRadiusFactor.coerceIn(0.25f, 1.0f)).coerceAtLeast(10f)
+        val crowdRadius = (baseRMax * config.crowdRadiusFactor.coerceIn(0.25f, 1.0f)).coerceAtLeast(10f)
         return GridParams(
             cols = cols,
             rows = rows,
             invCellW = invCellW,
             invCellH = invCellH,
+            baseRMax = baseRMax,
             rMax = rMax,
             beta = config.beta.coerceIn(0.02f, 0.90f),
             forceFactor = config.forceFactor,
@@ -391,7 +440,7 @@ class ParticleEngine(
             wrap = config.boundaryMode == BoundaryMode.WRAP,
             w = w,
             h = h,
-            speciesCount = config.speciesCount.coerceIn(2, MAX_SPECIES),
+            speciesCount = sCount,
             activeTouch = touchActive && touchTool != TouchTool.PAN_ZOOM && touchTool != TouchTool.SPAWN,
             tX = touchWorldX,
             tY = touchWorldY,
@@ -411,13 +460,7 @@ class ParticleEngine(
         subDt: Float,
         g: GridParams,
     ) {
-        val rMax = g.rMax
-        val rMaxSq = rMax * rMax
-        val invRMax = 1f / rMax
-        val beta = g.beta
-        val invBeta = 1f / beta
-        val invOneMinusBeta = 1f / (1f - beta).coerceAtLeast(0.001f)
-        val accelScale = g.forceFactor * rMax
+        val accelScale = g.forceFactor * g.baseRMax
         val frictionFactor = 0.5f.pow(subDt / g.frictionFactor)
 
         val w = g.w
@@ -469,18 +512,22 @@ class ParticleEngine(
                                     if (dy > halfH) dy -= h else if (dy < -halfH) dy += h
                                 }
                                 val distSq = dx * dx + dy * dy
-                                if (distSq < rMaxSq) {
+                                val pairIdx = typeOffset + types[j]
+                                val pairRMax = maxRadiusMatrix[pairIdx]
+                                val pairRMaxSq = pairRMax * pairRMax
+                                if (distSq < pairRMaxSq) {
                                     if (distSq < crowdRadiusSq) {
                                         localCount++
                                     }
                                     if (distSq > 1e-4f) {
                                         val dist = sqrt(distSq)
-                                        val r = dist * invRMax
-                                        var f = if (r < beta) {
-                                            r * invBeta - 1f
+                                        val pairRMin = minRadiusMatrix[pairIdx].coerceIn(4f, pairRMax * 0.90f)
+                                        var f = if (dist < pairRMin) {
+                                            dist / pairRMin - 1f
                                         } else {
-                                            val attr = matrix[typeOffset + types[j]]
-                                            attr * (1f - abs(2f * r - 1f - beta) * invOneMinusBeta)
+                                            val attr = matrix[pairIdx]
+                                            val span = (pairRMax - pairRMin).coerceAtLeast(1f)
+                                            attr * (1f - abs(2f * dist - pairRMax - pairRMin) / span)
                                         }
                                         if (crowdOn && distSq < crowdRadiusSq) {
                                             val excessI = if (densityI > crowdThresh) densityI - crowdThresh else 0
@@ -538,18 +585,22 @@ class ParticleEngine(
                                     if (dy > halfH) dy -= h else if (dy < -halfH) dy += h
                                 }
                                 val distSq = dx * dx + dy * dy
-                                if (distSq < rMaxSq) {
+                                val pairIdx = typeOffset + types[j]
+                                val pairRMax = maxRadiusMatrix[pairIdx]
+                                val pairRMaxSq = pairRMax * pairRMax
+                                if (distSq < pairRMaxSq) {
                                     if (distSq < crowdRadiusSq) {
                                         localCount++
                                     }
                                     if (distSq > 1e-4f) {
                                         val dist = sqrt(distSq)
-                                        val r = dist * invRMax
-                                        var f = if (r < beta) {
-                                            r * invBeta - 1f
+                                        val pairRMin = minRadiusMatrix[pairIdx].coerceIn(4f, pairRMax * 0.90f)
+                                        var f = if (dist < pairRMin) {
+                                            dist / pairRMin - 1f
                                         } else {
-                                            val attr = matrix[typeOffset + types[j]]
-                                            attr * (1f - abs(2f * r - 1f - beta) * invOneMinusBeta)
+                                            val attr = matrix[pairIdx]
+                                            val span = (pairRMax - pairRMin).coerceAtLeast(1f)
+                                            attr * (1f - abs(2f * dist - pairRMax - pairRMin) / span)
                                         }
                                         if (crowdOn && distSq < crowdRadiusSq) {
                                             val excessI = if (densityI > crowdThresh) densityI - crowdThresh else 0

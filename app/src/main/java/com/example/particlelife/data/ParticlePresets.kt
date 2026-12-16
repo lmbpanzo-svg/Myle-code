@@ -216,4 +216,50 @@ object ParticlePresets {
         }
         return arr.toList()
     }
+
+    fun uniformMatrix(speciesCount: Int, value: Float): List<Float> =
+        List(speciesCount * speciesCount) { value }
+
+    fun randomRadiusMatrix(
+        speciesCount: Int,
+        minVal: Float,
+        maxVal: Float,
+        symmetric: Boolean,
+        random: Random = Random.Default,
+    ): List<Float> {
+        val arr = FloatArray(speciesCount * speciesCount)
+        for (i in 0 until speciesCount) {
+            for (j in 0 until speciesCount) {
+                if (symmetric && j < i) {
+                    arr[i * speciesCount + j] = arr[j * speciesCount + i]
+                } else {
+                    val v = minVal + random.nextFloat() * (maxVal - minVal)
+                    arr[i * speciesCount + j] = v.roundToInt().toFloat().coerceIn(minVal, maxVal)
+                }
+            }
+        }
+        return arr.toList()
+    }
+
+    fun resizeRadiusMatrix(
+        current: List<Float>,
+        oldCount: Int,
+        newCount: Int,
+        defaultValue: Float,
+        symmetric: Boolean,
+    ): List<Float> {
+        val arr = FloatArray(newCount * newCount)
+        for (i in 0 until newCount) {
+            for (j in 0 until newCount) {
+                if (i < oldCount && j < oldCount && i * oldCount + j < current.size) {
+                    arr[i * newCount + j] = current[i * oldCount + j]
+                } else if (symmetric && j < i) {
+                    arr[i * newCount + j] = arr[j * newCount + i]
+                } else {
+                    arr[i * newCount + j] = defaultValue
+                }
+            }
+        }
+        return arr.toList()
+    }
 }

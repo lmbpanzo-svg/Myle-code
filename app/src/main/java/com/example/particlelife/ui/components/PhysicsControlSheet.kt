@@ -46,6 +46,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.particlelife.model.BoundaryMode
@@ -73,6 +82,7 @@ fun PhysicsControlSheet(
     onSpeciesColorChange: (Int, Color) -> Unit,
     onResetSpeciesColors: () -> Unit,
     onRMaxChange: (Float) -> Unit,
+    onRMinChange: (Float) -> Unit,
     onBetaChange: (Float) -> Unit,
     onForceFactorChange: (Float) -> Unit,
     onFrictionHalfLifeChange: (Float) -> Unit,
@@ -103,7 +113,7 @@ fun PhysicsControlSheet(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.panel_physics_title),
                     style = MaterialTheme.typography.titleLarge,
@@ -157,6 +167,14 @@ fun PhysicsControlSheet(
                 range = 45f..220f,
                 onValueChange = onRMaxChange,
                 testTag = "slider_rmax",
+            )
+            LabeledSlider(
+                label = "Min Radius (r_min)",
+                valueText = "${config.rMin.roundToInt()} u",
+                value = config.rMin.coerceIn(5f, (config.rMax * 0.85f).coerceAtLeast(10f)),
+                range = 5f..(config.rMax * 0.85f).coerceAtLeast(10f),
+                onValueChange = onRMinChange,
+                testTag = "slider_rmin",
             )
             LabeledSlider(
                 label = "Core Repulsion (β)",
@@ -561,15 +579,12 @@ private fun SpeciesColorSection(
             }
         }
 
-        // Fine HSV Adjustment Sliders
-        LabeledSlider(
-            label = "Hue",
-            valueText = "${hsv[0].roundToInt()}°",
-            value = hsv[0],
-            range = 0f..360f,
-            onValueChange = { newHue ->
-                val sat = hsv[1].coerceAtLeast(0.15f)
-                val valB = hsv[2].coerceAtLeast(0.20f)
+        // Colorful Rainbow Hue Bar + Saturation & Brightness Sliders
+        HueGradientSlider(
+            hue = hsv[0],
+            onHueChange = { newHue ->
+                val sat = hsv[1].coerceAtLeast(0.25f)
+                val valB = hsv[2].coerceAtLeast(0.35f)
                 onSpeciesColorChange(
                     safeIndex,
                     Color(android.graphics.Color.HSVToColor(floatArrayOf(newHue.coerceIn(0f, 360f), sat, valB))),
@@ -603,6 +618,92 @@ private fun SpeciesColorSection(
             },
             testTag = "slider_species_brightness",
         )
+    }
+}
+
+private val RainbowHueColors = listOf(
+    Color(0xFFFF0000),
+    Color(0xFFFFFF00),
+    Color(0xFF00FF00),
+    Color(0xFF00FFFF),
+    Color(0xFF0000FF),
+    Color(0xFFFF00FF),
+    Color(0xFFFF0000),
+)
+
+@Composable
+private fun HueGradientSlider(
+    hue: Float,
+    onHueChange: (Float) -> Unit,
+    testTag: String,
+) {
+    val safeHue = hue.coerceIn(0f, 360f)
+    val thumbColor = remember(safeHue) {
+        Color(android.graphics.Color.HSVToColor(floatArrayOf(safeHue, 1f, 1f)))
+    }
+    var trackWidthPx by remember { mutableIntStateOf(1) }
+    val density = LocalDensity.current
+    val thumbSizeDp = 24.dp
+    val thumbSizePx = with(density) { thumbSizeDp.toPx() }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Hue",
+                style = MaterialTheme.typography.bodyMedium,
+                color = LabTextPrimary,
+            )
+            Text(
+                text = "${safeHue.roundToInt()}°",
+                style = MaterialTheme.typography.labelMedium,
+                color = thumbColor,
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .onSizeChanged { trackWidthPx = it.width.coerceAtLeast(1) }
+                .pointerInput(Unit) {
+                    detectTapGestures { offset ->
+                        val frac = (offset.x / trackWidthPx.toFloat()).coerceIn(0f, 1f)
+                        onHueChange(frac * 360f)
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectDragGestures { change, _ ->
+                        change.consume()
+                        val frac = (change.position.x / trackWidthPx.toFloat()).coerceIn(0f, 1f)
+                        onHueChange(frac * 360f)
+                    }
+                }
+                .testTag(testTag),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(14.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Brush.horizontalGradient(RainbowHueColors))
+                    .border(1.dp, ObsidianOutline, RoundedCornerShape(999.dp)),
+            )
+            val usablePx = (trackWidthPx - thumbSizePx).coerceAtLeast(1f)
+            val offsetX = ((safeHue / 360f) * usablePx).roundToInt()
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(offsetX, 0) }
+                    .size(thumbSizeDp)
+                    .clip(CircleShape)
+                    .background(thumbColor)
+                    .border(2.5.dp, Color.White, CircleShape),
+            )
+        }
     }
 }
 

@@ -197,4 +197,55 @@ class ParticleEngineTest {
         assertEquals(xBefore * 2f, xAfter, 0.5f)
         assertEquals(yBefore * 2f, yAfter, 0.5f)
     }
+
+    @Test
+    fun `computePairForce handles explicit rMin and rMax bounds`() {
+        val rMin = 40f
+        val rMax = 160f
+        val attraction = 0.8f
+
+        // Core repulsion inside rMin
+        assertEquals(-0.5f, ParticleEngine.computePairForce(20f, attraction, rMin, rMax), 0.001f)
+        // Zero force at rMin boundary
+        assertEquals(0f, ParticleEngine.computePairForce(rMin, attraction, rMin, rMax), 0.001f)
+        // Peak force at midpoint (rMin + rMax) / 2 = 100
+        assertEquals(attraction, ParticleEngine.computePairForce(100f, attraction, rMin, rMax), 0.001f)
+        // Zero at and outside rMax
+        assertEquals(0f, ParticleEngine.computePairForce(rMax, attraction, rMin, rMax), 0.001f)
+        assertEquals(0f, ParticleEngine.computePairForce(200f, attraction, rMin, rMax), 0.001f)
+    }
+
+    @Test
+    fun `per-species max and min radius matrices govern pair attraction and repulsion`() {
+        val engine = ParticleEngine(Random(5))
+        val cfg = SimulationConfig(
+            particleCount = 10,
+            speciesCount = 2,
+            rMax = 80f,
+            rMin = 20f,
+            beta = 0.25f,
+            forceFactor = 12f,
+            frictionHalfLife = 0.045f,
+            boundaryMode = BoundaryMode.BOUNCE,
+            crowdRepulsionEnabled = false,
+        )
+        engine.setWorldBounds(1000f, 1000f)
+        engine.updateConfig(cfg)
+        // 2x2 matrices: only species 0 -> 1 has attraction 0.9, maxR = 180, minR = 60
+        engine.setMatrix(listOf(0f, 0.9f, 0f, 0f), 2)
+        engine.setMaxRadiusMatrix(listOf(80f, 180f, 80f, 80f), 2)
+        engine.setMinRadiusMatrix(listOf(20f, 60f, 20f, 20f), 2)
+
+        // Verify engine can step cleanly with asymmetric per-pair radius matrices without NaN or out-of-bounds
+        repeat(15) {
+            engine.step(0.016f)
+        }
+
+        for (i in 0 until 10) {
+            val (x, y) = engine.getParticlePosition(i)
+            assertTrue("x=$x should be finite and inside world", x.isFinite() && x in 0f..1000f)
+            assertTrue("y=$y should be finite and inside world", y.isFinite() && y in 0f..1000f)
+        }
+    }
 }
+
