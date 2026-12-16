@@ -19,4 +19,5 @@
     <string name="panel_physics_title">Physics &amp; Space</string>
     <string name="panel_presets_title">Emergent Presets</string>
     <string name="credits_label">Created by Myles</string>
+    <string name="credits_email">Email lmylesbpanzo@gmail.com</string>
 </resources>

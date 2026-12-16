@@ -162,17 +162,29 @@ fun ParticleLifeApp(
                         speciesColors = state.speciesColors,
                         isPlaying = state.isPlaying,
                     )
-                    Text(
-                        text = stringResource(R.string.credits_label),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            letterSpacing = 0.25.sp,
-                        ),
-                        color = LabTextSecondary.copy(alpha = 0.78f),
-                        modifier = Modifier
-                            .padding(start = 6.dp)
-                            .testTag("credits_label"),
-                    )
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(1.dp),
+                        modifier = Modifier.padding(start = 6.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.credits_label),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                letterSpacing = 0.25.sp,
+                            ),
+                            color = LabTextSecondary.copy(alpha = 0.78f),
+                            modifier = Modifier.testTag("credits_label"),
+                        )
+                        Text(
+                            text = stringResource(R.string.credits_email),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.5.sp,
+                                letterSpacing = 0.2.sp,
+                            ),
+                            color = LabTextSecondary.copy(alpha = 0.72f),
+                            modifier = Modifier.testTag("credits_email"),
+                        )
+                    }
                 }
             }
 
