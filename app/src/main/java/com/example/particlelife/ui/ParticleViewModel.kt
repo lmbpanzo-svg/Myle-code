@@ -496,7 +496,7 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setSpeciesCount(count: Int) {
-        val clamped = count.coerceIn(2, ParticleEngine.MAX_SPECIES)
+        val clamped = count.coerceIn(1, ParticleEngine.MAX_SPECIES)
         val state = _uiState.value
         val oldCount = state.config.speciesCount
         if (clamped == oldCount) return

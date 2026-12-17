@@ -156,6 +156,40 @@ object ParticlePresets {
                 0xFFFF3EC8.toInt(),
             ),
         ),
+        MatrixPreset(
+            id = "bio_gliders",
+            name = "Bio-Gliders",
+            subtitle = "Self-propelled layered organisms with trailing arcs and twin blue cores",
+            tag = "7 Species • Gliders",
+            speciesCount = 7,
+            particleCount = 1200,
+            rMax = 115f,
+            beta = 0.28f,
+            forceFactor = 13.0f,
+            frictionHalfLife = 0.045f,
+            spawnPattern = SpawnPattern.UNIFORM,
+            boundaryMode = BoundaryMode.WRAP,
+            symmetric = false,
+            speciesColorArgbs = listOf(
+                0xFFFFFF00.toInt(), // 0: Yellow
+                0xFFFF0000.toInt(), // 1: Red
+                0xFF1CFD00.toInt(), // 2: Green
+                0xFF01FEEA.toInt(), // 3: Cyan
+                0xFFFFC8E2.toInt(), // 4: Pink
+                0xFF3900FF.toInt(), // 5: Blue
+                0xFFFF00FF.toInt(), // 6: Magenta
+            ),
+            matrix = listOf(
+                // Y     R      G      C      P      B      M
+                 1.00f,  0.10f,  0.40f, -0.65f,  0.80f, -0.15f, -0.85f, // Yellow
+                 0.95f, -0.65f,  0.75f,  0.75f,  0.00f, -0.10f, -0.75f, // Red
+                 0.70f, -1.00f,  0.35f, -0.15f,  0.25f, -0.10f, -0.40f, // Green
+                 0.85f,  0.10f, -0.40f,  0.35f,  0.90f,  0.10f, -0.65f, // Cyan
+                -0.95f, -0.60f, -0.50f,  0.05f,  0.85f, -1.00f, -0.60f, // Pink
+                -0.15f,  0.35f, -0.05f,  0.70f,  0.05f, -0.75f,  0.10f, // Blue
+                 0.65f, -0.50f, -0.85f, -0.25f, -0.35f, -0.05f,  0.60f, // Magenta
+            ),
+        ),
     )
 
     fun buildRainbowMatrix(speciesCount: Int = 8): List<Float> {

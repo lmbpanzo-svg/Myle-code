@@ -707,7 +707,7 @@
         </div>
         <div class="slider-row">
           <div class="slider-labels"><span>Species (Colors)</span><span class="slider-val" id="valSpecies">6</span></div>
-          <input type="range" id="slSpecies" min="2" max="8" step="1" value="6" />
+          <input type="range" id="slSpecies" min="1" max="8" step="1" value="6" />
         </div>
       </div>
 
@@ -2141,7 +2141,11 @@
               }
             }
           }
-          for (let i = 0; i < state.particleCount; i++) types[i] %= next;
+          if (next > old) {
+            for (let i = 0; i < state.particleCount; i++) types[i] = i % next;
+          } else {
+            for (let i = 0; i < state.particleCount; i++) types[i] %= next;
+          }
           state.selectedRow = Math.min(state.selectedRow, next - 1);
           state.selectedCol = Math.min(state.selectedCol, next - 1);
           state.selectedColorSpecies = Math.min(state.selectedColorSpecies, next - 1);

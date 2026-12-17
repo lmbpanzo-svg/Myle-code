@@ -266,5 +266,32 @@ class ParticleEngineTest {
         assertTrue("Opposite color ($opposite) should strongly repel", opposite <= -0.8f)
         assertEquals(adjacent, rainbow.matrix[0 * n + (n - 1)], 0.001f)
     }
+
+    @Test
+    fun `bio gliders preset has 7 species colors and 7x7 matrix`() {
+        val gliders = ParticlePresets.all.first { it.id == "bio_gliders" }
+        assertEquals(7, gliders.speciesCount)
+        assertEquals(7, gliders.speciesColorArgbs?.size)
+        assertEquals(49, gliders.matrix.size)
+        assertEquals(1.00f, gliders.matrix[0], 0.001f)
+        assertEquals(-1.00f, gliders.matrix[2 * 7 + 1], 0.001f)
+    }
+
+    @Test
+    fun `single species mode steps and publishes snapshot with one color`() {
+        val engine = ParticleEngine(Random(11))
+        val cfg = SimulationConfig(particleCount = 120, speciesCount = 1, rMax = 100f, rMin = 25f)
+        engine.setWorldBounds(1000f, 1000f)
+        engine.setMatrix(listOf(0.5f), 1)
+        engine.setMaxRadiusMatrix(listOf(100f), 1)
+        engine.setMinRadiusMatrix(listOf(25f), 1)
+        engine.updateConfig(cfg)
+        engine.step(0.016f)
+
+        val snap = RenderSnapshot(ParticleEngine.MAX_PARTICLES, ParticleEngine.MAX_SPECIES)
+        engine.copyLatestSnapshot(snap)
+        assertEquals(1, snap.speciesCount)
+        assertEquals(120, snap.speciesCounts[0])
+    }
 }
 

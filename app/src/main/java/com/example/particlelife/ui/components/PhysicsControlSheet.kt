@@ -151,8 +151,8 @@ fun PhysicsControlSheet(
                 label = "Species (Colors)",
                 valueText = "${config.speciesCount}",
                 value = config.speciesCount.toFloat(),
-                range = 2f..8f,
-                steps = 5,
+                range = 1f..8f,
+                steps = 6,
                 onValueChange = { onSpeciesCountChange(it.roundToInt()) },
                 testTag = "slider_species_count",
             )

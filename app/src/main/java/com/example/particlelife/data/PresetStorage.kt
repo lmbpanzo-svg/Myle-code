@@ -80,7 +80,7 @@ class PresetStorage(context: Context) {
     private fun parsePreset(obj: JSONObject): MatrixPreset? {
         val id = obj.optString("id").takeIf { it.isNotBlank() } ?: return null
         val name = obj.optString("name").takeIf { it.isNotBlank() } ?: "Custom Preset"
-        val speciesCount = obj.optInt("speciesCount", 6).coerceIn(2, 8)
+        val speciesCount = obj.optInt("speciesCount", 6).coerceIn(1, 8)
         val rMax = obj.optDouble("rMax", 115.0).toFloat()
         val beta = obj.optDouble("beta", 0.30).toFloat()
         val rMin = obj.optDouble("rMin", (rMax * beta).toDouble()).toFloat()

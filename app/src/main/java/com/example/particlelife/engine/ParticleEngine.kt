@@ -116,11 +116,17 @@ class ParticleEngine(
         val oldSpecies = config.speciesCount
         config = newConfig
         val clampedCount = newConfig.particleCount.coerceIn(10, MAX_PARTICLES)
-        val clampedSpecies = newConfig.speciesCount.coerceIn(2, MAX_SPECIES)
+        val clampedSpecies = newConfig.speciesCount.coerceIn(1, MAX_SPECIES)
 
         if (clampedSpecies != oldSpecies) {
-            for (i in 0 until clampedCount) {
-                types[i] = types[i] % clampedSpecies
+            if (clampedSpecies > oldSpecies) {
+                for (i in 0 until clampedCount) {
+                    types[i] = i % clampedSpecies
+                }
+            } else {
+                for (i in 0 until clampedCount) {
+                    types[i] = types[i] % clampedSpecies
+                }
             }
         }
 
@@ -137,7 +143,7 @@ class ParticleEngine(
 
     @Synchronized
     fun setMatrix(newMatrix: List<Float>, speciesCount: Int) {
-        val s = speciesCount.coerceIn(2, MAX_SPECIES)
+        val s = speciesCount.coerceIn(1, MAX_SPECIES)
         for (i in 0 until s) {
             for (j in 0 until s) {
                 val idx = i * s + j
@@ -148,7 +154,7 @@ class ParticleEngine(
 
     @Synchronized
     fun setMaxRadiusMatrix(newMatrix: List<Float>, speciesCount: Int) {
-        val s = speciesCount.coerceIn(2, MAX_SPECIES)
+        val s = speciesCount.coerceIn(1, MAX_SPECIES)
         for (i in 0 until s) {
             for (j in 0 until s) {
                 val idx = i * s + j
@@ -160,7 +166,7 @@ class ParticleEngine(
 
     @Synchronized
     fun setMinRadiusMatrix(newMatrix: List<Float>, speciesCount: Int) {
-        val s = speciesCount.coerceIn(2, MAX_SPECIES)
+        val s = speciesCount.coerceIn(1, MAX_SPECIES)
         for (i in 0 until s) {
             for (j in 0 until s) {
                 val idx = i * s + j
@@ -189,7 +195,7 @@ class ParticleEngine(
     @Synchronized
     fun respawnParticles(pattern: SpawnPattern = config.spawnPattern) {
         val n = config.particleCount.coerceIn(10, MAX_PARTICLES)
-        val s = config.speciesCount.coerceIn(2, MAX_SPECIES)
+        val s = config.speciesCount.coerceIn(1, MAX_SPECIES)
         particleCount = n
         Arrays.fill(prevDensity, 0, MAX_PARTICLES, 0)
         Arrays.fill(nextDensity, 0, MAX_PARTICLES, 0)
@@ -204,7 +210,7 @@ class ParticleEngine(
         val current = particleCount
         if (current >= MAX_PARTICLES) return current
         val toAdd = burstCount.coerceIn(1, MAX_PARTICLES - current)
-        val sCount = config.speciesCount.coerceIn(2, MAX_SPECIES)
+        val sCount = config.speciesCount.coerceIn(1, MAX_SPECIES)
         val scatter = 26f * config.worldScale.coerceIn(0.4f, 3.5f)
         val wrap = config.boundaryMode == BoundaryMode.WRAP
         val margin = config.particleRadius.coerceAtLeast(2f)
@@ -391,7 +397,7 @@ class ParticleEngine(
     }
 
     private fun prepareGrid(): GridParams {
-        val sCount = config.speciesCount.coerceIn(2, MAX_SPECIES)
+        val sCount = config.speciesCount.coerceIn(1, MAX_SPECIES)
         val baseRMax = config.rMax.coerceIn(25f, 300f)
         var maxPairR = baseRMax
         for (i in 0 until sCount) {
@@ -714,7 +720,7 @@ class ParticleEngine(
 
     private fun publishSnapshot() {
         val n = particleCount
-        val sCount = config.speciesCount.coerceIn(2, MAX_SPECIES)
+        val sCount = config.speciesCount.coerceIn(1, MAX_SPECIES)
         synchronized(renderLock) {
             Arrays.fill(backSnapshot.speciesCounts, 0, MAX_SPECIES, 0)
             for (i in 0 until n) {
