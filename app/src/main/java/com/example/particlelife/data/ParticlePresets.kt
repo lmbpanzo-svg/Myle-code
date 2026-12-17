@@ -130,7 +130,56 @@ object ParticlePresets {
             symmetric = false,
             matrix = randomMatrix(7, symmetric = false, random = Random(4242)),
         ),
+        MatrixPreset(
+            id = "rainbow",
+            name = "Rainbow Spectrum",
+            subtitle = "Similar rainbow hues attract while opposite colors repel",
+            tag = "8 Colors • Spectrum",
+            speciesCount = 8,
+            particleCount = 1000,
+            rMax = 125f,
+            beta = 0.28f,
+            forceFactor = 12.0f,
+            frictionHalfLife = 0.045f,
+            spawnPattern = SpawnPattern.UNIFORM,
+            boundaryMode = BoundaryMode.WRAP,
+            symmetric = true,
+            matrix = buildRainbowMatrix(8),
+            speciesColorArgbs = listOf(
+                0xFFFF2A4D.toInt(),
+                0xFFFF7A1A.toInt(),
+                0xFFFFE61A.toInt(),
+                0xFF22E55A.toInt(),
+                0xFF00E5FF.toInt(),
+                0xFF3B6BFF.toInt(),
+                0xFF9B4DFF.toInt(),
+                0xFFFF3EC8.toInt(),
+            ),
+        ),
     )
+
+    fun buildRainbowMatrix(speciesCount: Int = 8): List<Float> {
+        val out = MutableList(speciesCount * speciesCount) { 0f }
+        val half = speciesCount / 2.0
+        for (i in 0 until speciesCount) {
+            for (j in 0 until speciesCount) {
+                val rawDiff = kotlin.math.abs(i - j)
+                val ringDist = kotlin.math.min(rawDiff, speciesCount - rawDiff)
+                val value = when {
+                    ringDist == 0 -> 0.85f
+                    ringDist == 1 -> 0.60f
+                    ringDist.toDouble() == half -> -0.90f
+                    ringDist < half * 0.55 -> 0.05f
+                    else -> {
+                        val theta = (2.0 * kotlin.math.PI * ringDist) / speciesCount
+                        (((kotlin.math.cos(theta) * 0.85) * 20.0).roundToInt() / 20f).toFloat().coerceIn(-0.90f, 0.85f)
+                    }
+                }
+                out[i * speciesCount + j] = value
+            }
+        }
+        return out
+    }
 
     fun buildSnakeMatrix(speciesCount: Int): List<Float> {
         val out = MutableList(speciesCount * speciesCount) { 0f }

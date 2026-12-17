@@ -247,5 +247,24 @@ class ParticleEngineTest {
             assertTrue("y=$y should be finite and inside world", y.isFinite() && y in 0f..1000f)
         }
     }
+
+    @Test
+    fun `rainbow preset attracts similar hues more and repels opposite hues`() {
+        val rainbow = ParticlePresets.all.first { it.id == "rainbow" }
+        val n = rainbow.speciesCount
+        assertEquals(8, n)
+        assertEquals(8, rainbow.speciesColorArgbs?.size)
+
+        // Same color (0 -> 0) > adjacent color (0 -> 1) > two steps (0 -> 2) > opposite (0 -> 4)
+        val same = rainbow.matrix[0 * n + 0]
+        val adjacent = rainbow.matrix[0 * n + 1]
+        val twoAway = rainbow.matrix[0 * n + 2]
+        val opposite = rainbow.matrix[0 * n + (n / 2)]
+
+        assertTrue("Same color ($same) should attract stronger than adjacent ($adjacent)", same > adjacent)
+        assertTrue("Adjacent color ($adjacent) should attract more than two away ($twoAway)", adjacent > twoAway)
+        assertTrue("Opposite color ($opposite) should strongly repel", opposite <= -0.8f)
+        assertEquals(adjacent, rainbow.matrix[0 * n + (n - 1)], 0.001f)
+    }
 }
 
