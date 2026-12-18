@@ -529,15 +529,32 @@ fun MatrixEditorSheet(
                 }
             }
 
-            // Live Piecewise Force Curve Plot using this pair's exact attraction, r_min, and r_max
-            ForceCurvePlot(
-                attraction = pairAttraction,
-                rMin = pairRMin,
-                rMax = pairRMax,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(92.dp),
-            )
+            // Live 2D Interaction Rings + Piecewise Force Curve Plot using exact pair attraction, r_min, and r_max
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val pairRowColor = speciesColors.getOrElse(safeRow) { SpeciesPalette[safeRow] }
+                InteractionRadiusDiagram(
+                    rMin = pairRMin,
+                    rMax = pairRMax,
+                    maxRange = 240f,
+                    centerColor = pairRowColor,
+                    showLegend = false,
+                    modifier = Modifier
+                        .size(92.dp)
+                        .testTag("matrix_radius_diagram"),
+                )
+                ForceCurvePlot(
+                    attraction = pairAttraction,
+                    rMin = pairRMin,
+                    rMax = pairRMax,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(92.dp),
+                )
+            }
 
             when (matrixEditMode) {
                 MatrixEditMode.FORCE -> {

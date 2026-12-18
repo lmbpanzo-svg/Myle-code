@@ -160,6 +160,12 @@ fun PhysicsControlSheet(
 
         // Force Law Section
         SectionCard(title = "Force Law & Medium") {
+            InteractionRadiusDiagram(
+                rMin = config.rMin,
+                rMax = config.rMax,
+                maxRange = 220f,
+                modifier = Modifier.testTag("physics_radius_diagram"),
+            )
             LabeledSlider(
                 label = "Max Radius (r_max)",
                 valueText = "${config.rMax.roundToInt()} u",

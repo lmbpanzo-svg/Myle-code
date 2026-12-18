@@ -471,13 +471,104 @@
       font-weight: 700;
     }
 
+    .pair-plots-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+    }
+
+    #matrixRadiusCanvas {
+      width: 92px;
+      height: 92px;
+      flex-shrink: 0;
+      background: var(--void);
+      border: 1px solid var(--outline);
+      border-radius: 12px;
+      display: block;
+    }
+
     #forceCurveCanvas {
+      flex: 1;
+      min-width: 0;
       width: 100%;
       height: 92px;
       background: var(--void);
       border: 1px solid var(--outline);
       border-radius: 12px;
       display: block;
+    }
+
+    .radius-diagram-card {
+      background: var(--void);
+      border: 1px solid rgba(34, 51, 84, 0.75);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    #radiusDiagramCanvas {
+      width: 110px;
+      height: 110px;
+      flex-shrink: 0;
+      display: block;
+    }
+
+    .radius-legend {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .radius-legend-title {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .radius-legend-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--text-primary);
+    }
+
+    .radius-swatch-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #FB7185;
+      flex-shrink: 0;
+    }
+
+    .radius-swatch-core {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--void);
+      border: 1.5px solid #2B8CFF;
+      flex-shrink: 0;
+    }
+
+    .radius-swatch-band {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: rgba(43, 140, 255, 0.42);
+      border: 1.5px solid #2B8CFF;
+      flex-shrink: 0;
+    }
+
+    .radius-legend-sub {
+      font-size: 10px;
+      line-height: 1.3;
+      color: var(--text-secondary);
     }
 
     .preset-card {
@@ -683,7 +774,10 @@
           <span id="selectedPairLabel">Coral → Cyan</span>
           <span class="slider-val" id="selectedPairVal">+0.75</span>
         </div>
-        <canvas id="forceCurveCanvas" width="480" height="140"></canvas>
+        <div class="pair-plots-row">
+          <canvas id="matrixRadiusCanvas" width="184" height="184"></canvas>
+          <canvas id="forceCurveCanvas" width="380" height="140"></canvas>
+        </div>
         <input type="range" id="sliderCellVal" min="-1" max="1" step="0.05" value="0.75" />
         <div class="chip-row" id="quickValuesRow" style="justify-content: space-between;"></div>
       </div>
@@ -713,6 +807,25 @@
 
       <div class="section-card">
         <div class="section-title">Force Law &amp; Medium</div>
+        <div class="radius-diagram-card">
+          <canvas id="radiusDiagramCanvas" width="220" height="220"></canvas>
+          <div class="radius-legend">
+            <div class="radius-legend-title">Interaction Radius Zone</div>
+            <div class="radius-legend-item">
+              <span class="radius-swatch-dot"></span>
+              <span>Particle Center (0 u)</span>
+            </div>
+            <div class="radius-legend-item">
+              <span class="radius-swatch-core"></span>
+              <span id="legendCoreText">Core Repel (&lt; 35 u)</span>
+            </div>
+            <div class="radius-legend-item">
+              <span class="radius-swatch-band"></span>
+              <span id="legendBandText">Interact Zone (35–115 u)</span>
+            </div>
+            <div class="radius-legend-sub">Blue ring = active force band; inner gap pushes particles apart.</div>
+          </div>
+        </div>
         <div class="slider-row">
           <div class="slider-labels"><span>Max Radius (r_max)</span><span class="slider-val" id="valRMax">115 u</span></div>
           <input type="range" id="slRMax" min="45" max="220" step="1" value="115" />
@@ -1972,6 +2085,97 @@
         });
 
         drawForceCurve(pairAttr, pairRMin, pairRMax);
+        drawRadiusDiagram(document.getElementById('matrixRadiusCanvas'), pairRMin, pairRMax, 240, speciesColors[r]);
+      }
+
+      function drawRadiusDiagram(canvasEl, rMin, rMax, maxRange, centerColor) {
+        if (!canvasEl) return;
+        const rctx = canvasEl.getContext('2d');
+        const w = canvasEl.width, h = canvasEl.height;
+        const cx = w * 0.5, cy = h * 0.5;
+        const safeMax = Math.max(30, rMax);
+        const safeMin = Math.min(safeMax * 0.90, Math.max(4, rMin));
+        const scaleMax = Math.max(45, maxRange, safeMax);
+        const maxAvail = Math.max(32, Math.min(w, h) * 0.45);
+        const outerR = Math.max(24, Math.min(maxAvail, (safeMax / scaleMax) * maxAvail));
+        const dotBase = Math.max(6, Math.min(18, Math.min(w, h) * 0.085));
+        const minInnerR = Math.min(outerR - 6, dotBase + 7);
+        const innerR = Math.max(minInnerR, Math.min(outerR - 5, (safeMin / safeMax) * outerR));
+        const dotR = Math.min(dotBase, Math.max(4.5, innerR - 5));
+        const bandHex = '#2B8CFF';
+
+        rctx.clearRect(0, 0, w, h);
+
+        // Subtle dashed outer ceiling circle
+        rctx.save();
+        rctx.setLineDash([6, 6]);
+        rctx.strokeStyle = 'rgba(34, 51, 84, 0.55)';
+        rctx.lineWidth = 2;
+        rctx.beginPath();
+        rctx.arc(cx, cy, maxAvail, 0, Math.PI * 2);
+        rctx.stroke();
+        rctx.restore();
+
+        // Blue shaded annular interaction ring (r_min -> r_max)
+        rctx.fillStyle = 'rgba(43, 140, 255, 0.36)';
+        rctx.beginPath();
+        rctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+        rctx.fill();
+
+        // Cut out inner core gap cleanly
+        rctx.fillStyle = '#070B14';
+        rctx.beginPath();
+        rctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+        rctx.fill();
+
+        // Crisp outer and inner ring outlines
+        rctx.strokeStyle = bandHex;
+        rctx.lineWidth = 3.5;
+        rctx.beginPath();
+        rctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+        rctx.stroke();
+
+        rctx.strokeStyle = 'rgba(43, 140, 255, 0.92)';
+        rctx.lineWidth = 3;
+        rctx.beginPath();
+        rctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+        rctx.stroke();
+
+        // Subtle horizontal radial guide from center to r_min & r_max
+        rctx.save();
+        rctx.setLineDash([5, 5]);
+        rctx.strokeStyle = 'rgba(34, 211, 238, 0.45)';
+        rctx.lineWidth = 1.8;
+        rctx.beginPath();
+        rctx.moveTo(cx, cy);
+        rctx.lineTo(cx + outerR, cy);
+        rctx.stroke();
+        rctx.restore();
+
+        rctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+        rctx.beginPath();
+        rctx.arc(cx + innerR, cy, 3.4, 0, Math.PI * 2);
+        rctx.fill();
+
+        rctx.fillStyle = '#22D3EE';
+        rctx.beginPath();
+        rctx.arc(cx + outerR, cy, 3.8, 0, Math.PI * 2);
+        rctx.fill();
+
+        // Center particle glow + core dot
+        const cCol = centerColor || '#FB7185';
+        rctx.save();
+        rctx.globalAlpha = 0.28;
+        rctx.fillStyle = cCol;
+        rctx.beginPath();
+        rctx.arc(cx, cy, dotR * 1.45, 0, Math.PI * 2);
+        rctx.fill();
+        rctx.restore();
+
+        rctx.fillStyle = cCol;
+        rctx.beginPath();
+        rctx.arc(cx, cy, dotR, 0, Math.PI * 2);
+        rctx.fill();
       }
 
       function drawForceCurve(attraction, rMin, rMax) {
@@ -2388,6 +2592,13 @@
         document.getElementById('slTrailLen').value = state.trailPersistence;
         renderSpawnChips();
         renderSpeciesColorPickers();
+        const rMinInt = Math.round(state.rMin);
+        const rMaxInt = Math.round(state.rMax);
+        const coreLegend = document.getElementById('legendCoreText');
+        const bandLegend = document.getElementById('legendBandText');
+        if (coreLegend) coreLegend.textContent = `Core Repel (< ${rMinInt} u)`;
+        if (bandLegend) bandLegend.textContent = `Interact Zone (${rMinInt}–${rMaxInt} u)`;
+        drawRadiusDiagram(document.getElementById('radiusDiagramCanvas'), state.rMin, state.rMax, 220, '#FB7185');
       }
 
       function renderSpawnChips() {
