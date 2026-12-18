@@ -163,6 +163,8 @@ fun PhysicsControlSheet(
             InteractionRadiusDiagram(
                 rMin = config.rMin,
                 rMax = config.rMax,
+                particleRadiusPx = config.particleRadius,
+                worldScale = config.worldScale,
                 maxRange = 220f,
                 modifier = Modifier.testTag("physics_radius_diagram"),
             )

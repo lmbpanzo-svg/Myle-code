@@ -98,6 +98,8 @@ fun MatrixEditorSheet(
     minRadiusMatrix: List<Float>,
     globalRMax: Float,
     globalRMin: Float,
+    particleRadius: Float,
+    worldScale: Float,
     customPresets: List<MatrixPreset>,
     selectedRow: Int,
     selectedCol: Int,
@@ -539,6 +541,8 @@ fun MatrixEditorSheet(
                 InteractionRadiusDiagram(
                     rMin = pairRMin,
                     rMax = pairRMax,
+                    particleRadiusPx = particleRadius,
+                    worldScale = worldScale,
                     maxRange = 240f,
                     centerColor = pairRowColor,
                     showLegend = false,

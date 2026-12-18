@@ -348,6 +348,8 @@ private fun ActiveSheetContent(
             minRadiusMatrix = state.minRadiusMatrix,
             globalRMax = state.config.rMax,
             globalRMin = state.config.rMin,
+            particleRadius = state.config.particleRadius,
+            worldScale = state.config.worldScale,
             customPresets = state.presets.filter { it.isCustom },
             selectedRow = state.selectedCellRow,
             selectedCol = state.selectedCellCol,

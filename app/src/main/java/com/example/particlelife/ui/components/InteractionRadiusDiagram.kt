@@ -32,7 +32,9 @@ import com.example.ui.theme.LabTextPrimary
 import com.example.ui.theme.LabTextSecondary
 import com.example.ui.theme.ObsidianOutline
 import com.example.ui.theme.ObsidianVoid
+import java.util.Locale
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 private val InteractionRingBlue = Color(0xFF2B8CFF)
 
@@ -41,6 +43,8 @@ fun InteractionRadiusDiagram(
     rMin: Float,
     rMax: Float,
     modifier: Modifier = Modifier,
+    particleRadiusPx: Float = 4.2f,
+    worldScale: Float = 1.0f,
     maxRange: Float = 220f,
     centerColor: Color = LabCoral,
     bandColor: Color = InteractionRingBlue,
@@ -49,6 +53,8 @@ fun InteractionRadiusDiagram(
     val safeMax = rMax.coerceAtLeast(30f)
     val safeMin = rMin.coerceIn(4f, safeMax * 0.90f)
     val scaleMax = maxRange.coerceAtLeast(safeMax).coerceAtLeast(45f)
+    val safeParticlePx = particleRadiusPx.coerceIn(1.5f, 12f)
+    val safeWorldScale = worldScale.coerceIn(0.5f, 3.0f)
 
     if (showLegend) {
         Row(
@@ -60,7 +66,7 @@ fun InteractionRadiusDiagram(
                 .padding(horizontal = 12.dp, vertical = 10.dp)
                 .semantics {
                     contentDescription =
-                        "Interaction radius diagram: core repulsion below ${safeMin.roundToInt()} units, active interaction zone from ${safeMin.roundToInt()} to ${safeMax.roundToInt()} units."
+                        "Interaction radius diagram: particle size ${String.format(Locale.US, "%.1f", safeParticlePx)} px, core repulsion below ${safeMin.roundToInt()} units, active interaction zone from ${safeMin.roundToInt()} to ${safeMax.roundToInt()} units."
                 },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -69,6 +75,8 @@ fun InteractionRadiusDiagram(
                 safeMin = safeMin,
                 safeMax = safeMax,
                 scaleMax = scaleMax,
+                particleRadiusPx = safeParticlePx,
+                worldScale = safeWorldScale,
                 centerColor = centerColor,
                 bandColor = bandColor,
                 modifier = Modifier.size(110.dp),
@@ -92,7 +100,7 @@ fun InteractionRadiusDiagram(
                                 .background(centerColor),
                         )
                     },
-                    text = "Particle Center (0 u)",
+                    text = "Particle (${String.format(Locale.US, "%.1f", safeParticlePx)} px)",
                 )
                 LegendItem(
                     swatch = {
@@ -119,7 +127,7 @@ fun InteractionRadiusDiagram(
                     text = "Interact Zone (${safeMin.roundToInt()}–${safeMax.roundToInt()} u)",
                 )
                 Text(
-                    text = "Blue ring = active force band; inner gap pushes particles apart.",
+                    text = "Shown to true scale vs. particle size; inner gap pushes particles apart.",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 13.sp),
                     color = LabTextSecondary,
                 )
@@ -134,7 +142,7 @@ fun InteractionRadiusDiagram(
                 .padding(6.dp)
                 .semantics {
                     contentDescription =
-                        "Interaction rings: inner core ${safeMin.roundToInt()} units, outer radius ${safeMax.roundToInt()} units."
+                        "Interaction rings: particle ${String.format(Locale.US, "%.1f", safeParticlePx)} px, inner core ${safeMin.roundToInt()} units, outer radius ${safeMax.roundToInt()} units."
                 },
             contentAlignment = Alignment.Center,
         ) {
@@ -142,6 +150,8 @@ fun InteractionRadiusDiagram(
                 safeMin = safeMin,
                 safeMax = safeMax,
                 scaleMax = scaleMax,
+                particleRadiusPx = safeParticlePx,
+                worldScale = safeWorldScale,
                 centerColor = centerColor,
                 bandColor = bandColor,
                 modifier = Modifier.matchParentSize(),
@@ -155,6 +165,8 @@ private fun RadiusRingCanvas(
     safeMin: Float,
     safeMax: Float,
     scaleMax: Float,
+    particleRadiusPx: Float,
+    worldScale: Float,
     centerColor: Color,
     bandColor: Color,
     modifier: Modifier = Modifier,
@@ -164,12 +176,15 @@ private fun RadiusRingCanvas(
         val cy = size.height * 0.5f
         val center = Offset(cx, cy)
         val maxAvail = (size.minDimension * 0.46f).coerceAtLeast(16f)
+        val pxPerUnit = maxAvail / scaleMax
 
-        val outerR = ((safeMax / scaleMax) * maxAvail).coerceIn(14f, maxAvail)
-        val rawInnerR = (safeMin / safeMax) * outerR
-        val dotR = (size.minDimension * 0.085f).coerceIn(3.5f, 9f)
-        val innerR = rawInnerR.coerceIn((dotR + 3.5f).coerceAtMost(outerR - 3f), outerR - 2.5f)
-        val effectiveDotR = dotR.coerceAtMost((innerR - 2.5f).coerceAtLeast(2.5f))
+        val outerR = (safeMax * pxPerUnit).coerceIn(10f, maxAvail)
+        val innerR = (safeMin * pxPerUnit).coerceIn(1.5.dp.toPx(), outerR - 2f)
+
+        // Convert screen particle pixel radius into matching world-unit scale
+        val effectivePx = particleRadiusPx / sqrt(worldScale).coerceIn(0.75f, 1.55f)
+        val particleWorldR = effectivePx * 1.45f
+        val dotR = (particleWorldR * pxPerUnit).coerceIn(1.1.dp.toPx(), (maxAvail * 0.28f).coerceAtLeast(2.dp.toPx()))
 
         // Subtle outer reference ring showing slider ceiling
         drawCircle(
@@ -194,21 +209,7 @@ private fun RadiusRingCanvas(
             center = center,
         )
 
-        // Crisp outer (r_max) & inner (r_min) boundary circles
-        drawCircle(
-            color = bandColor,
-            radius = outerR,
-            center = center,
-            style = Stroke(width = 2.dp.toPx()),
-        )
-        drawCircle(
-            color = bandColor.copy(alpha = 0.92f),
-            radius = innerR,
-            center = center,
-            style = Stroke(width = 1.75.dp.toPx()),
-        )
-
-        // Subtle horizontal radius guide ticks from center to r_min and r_max
+        // Subtle horizontal radial guide from center to r_min and r_max
         drawLine(
             color = LabCyan.copy(alpha = 0.45f),
             start = center,
@@ -216,27 +217,42 @@ private fun RadiusRingCanvas(
             strokeWidth = 1.dp.toPx(),
             pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 3f)),
         )
-        drawCircle(
-            color = Color.White.copy(alpha = 0.85f),
-            radius = 1.8.dp.toPx(),
-            center = Offset(cx + innerR, cy),
-        )
-        drawCircle(
-            color = LabCyan,
-            radius = 2.dp.toPx(),
-            center = Offset(cx + outerR, cy),
-        )
 
-        // Center particle glow + core dot
+        // Center particle glow + adaptive scaled dot
         drawCircle(
-            color = centerColor.copy(alpha = 0.25f),
-            radius = effectiveDotR * 1.45f,
+            color = centerColor.copy(alpha = 0.28f),
+            radius = dotR * 1.6f,
             center = center,
         )
         drawCircle(
             color = centerColor,
-            radius = effectiveDotR,
+            radius = dotR,
             center = center,
+        )
+
+        // Crisp outer (r_max) & inner (r_min) boundary circles drawn clearly above background
+        drawCircle(
+            color = bandColor,
+            radius = outerR,
+            center = center,
+            style = Stroke(width = 1.8.dp.toPx()),
+        )
+        drawCircle(
+            color = bandColor.copy(alpha = 0.92f),
+            radius = innerR,
+            center = center,
+            style = Stroke(width = 1.5.dp.toPx()),
+        )
+
+        drawCircle(
+            color = Color.White.copy(alpha = 0.85f),
+            radius = 1.5.dp.toPx(),
+            center = Offset(cx + innerR, cy),
+        )
+        drawCircle(
+            color = LabCyan,
+            radius = 1.8.dp.toPx(),
+            center = Offset(cx + outerR, cy),
         )
     }
 }

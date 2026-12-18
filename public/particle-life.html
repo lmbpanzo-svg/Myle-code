@@ -813,7 +813,7 @@
             <div class="radius-legend-title">Interaction Radius Zone</div>
             <div class="radius-legend-item">
               <span class="radius-swatch-dot"></span>
-              <span>Particle Center (0 u)</span>
+              <span id="legendParticleText">Particle (4.2 px)</span>
             </div>
             <div class="radius-legend-item">
               <span class="radius-swatch-core"></span>
@@ -823,7 +823,7 @@
               <span class="radius-swatch-band"></span>
               <span id="legendBandText">Interact Zone (35–115 u)</span>
             </div>
-            <div class="radius-legend-sub">Blue ring = active force band; inner gap pushes particles apart.</div>
+            <div class="radius-legend-sub">Shown to true scale vs. particle size; inner gap pushes particles apart.</div>
           </div>
         </div>
         <div class="slider-row">
@@ -2085,10 +2085,18 @@
         });
 
         drawForceCurve(pairAttr, pairRMin, pairRMax);
-        drawRadiusDiagram(document.getElementById('matrixRadiusCanvas'), pairRMin, pairRMax, 240, speciesColors[r]);
+        drawRadiusDiagram(
+          document.getElementById('matrixRadiusCanvas'),
+          pairRMin,
+          pairRMax,
+          240,
+          speciesColors[r],
+          state.particleRadius,
+          state.worldScale
+        );
       }
 
-      function drawRadiusDiagram(canvasEl, rMin, rMax, maxRange, centerColor) {
+      function drawRadiusDiagram(canvasEl, rMin, rMax, maxRange, centerColor, particleRadiusPx, worldScale) {
         if (!canvasEl) return;
         const rctx = canvasEl.getContext('2d');
         const w = canvasEl.width, h = canvasEl.height;
@@ -2097,11 +2105,17 @@
         const safeMin = Math.min(safeMax * 0.90, Math.max(4, rMin));
         const scaleMax = Math.max(45, maxRange, safeMax);
         const maxAvail = Math.max(32, Math.min(w, h) * 0.45);
-        const outerR = Math.max(24, Math.min(maxAvail, (safeMax / scaleMax) * maxAvail));
-        const dotBase = Math.max(6, Math.min(18, Math.min(w, h) * 0.085));
-        const minInnerR = Math.min(outerR - 6, dotBase + 7);
-        const innerR = Math.max(minInnerR, Math.min(outerR - 5, (safeMin / safeMax) * outerR));
-        const dotR = Math.min(dotBase, Math.max(4.5, innerR - 5));
+        const pxPerUnit = maxAvail / scaleMax;
+
+        const outerR = Math.max(18, Math.min(maxAvail, safeMax * pxPerUnit));
+        const innerR = Math.max(2.5, Math.min(outerR - 3, safeMin * pxPerUnit));
+
+        const pPx = Math.min(12, Math.max(1.5, particleRadiusPx != null ? particleRadiusPx : 4.2));
+        const wScale = Math.min(3.0, Math.max(0.5, worldScale != null ? worldScale : 1.0));
+        const effectivePx = pPx / Math.min(1.55, Math.max(0.75, Math.sqrt(wScale)));
+        const particleWorldR = effectivePx * 1.45;
+        const minDotR = Math.max(2.0, Math.min(w, h) * 0.011);
+        const dotR = Math.max(minDotR, Math.min(maxAvail * 0.28, particleWorldR * pxPerUnit));
         const bandHex = '#2B8CFF';
 
         rctx.clearRect(0, 0, w, h);
@@ -2128,19 +2142,6 @@
         rctx.arc(cx, cy, innerR, 0, Math.PI * 2);
         rctx.fill();
 
-        // Crisp outer and inner ring outlines
-        rctx.strokeStyle = bandHex;
-        rctx.lineWidth = 3.5;
-        rctx.beginPath();
-        rctx.arc(cx, cy, outerR, 0, Math.PI * 2);
-        rctx.stroke();
-
-        rctx.strokeStyle = 'rgba(43, 140, 255, 0.92)';
-        rctx.lineWidth = 3;
-        rctx.beginPath();
-        rctx.arc(cx, cy, innerR, 0, Math.PI * 2);
-        rctx.stroke();
-
         // Subtle horizontal radial guide from center to r_min & r_max
         rctx.save();
         rctx.setLineDash([5, 5]);
@@ -2152,29 +2153,42 @@
         rctx.stroke();
         rctx.restore();
 
-        rctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-        rctx.beginPath();
-        rctx.arc(cx + innerR, cy, 3.4, 0, Math.PI * 2);
-        rctx.fill();
-
-        rctx.fillStyle = '#22D3EE';
-        rctx.beginPath();
-        rctx.arc(cx + outerR, cy, 3.8, 0, Math.PI * 2);
-        rctx.fill();
-
-        // Center particle glow + core dot
+        // Center particle glow + adaptive scaled dot
         const cCol = centerColor || '#FB7185';
         rctx.save();
         rctx.globalAlpha = 0.28;
         rctx.fillStyle = cCol;
         rctx.beginPath();
-        rctx.arc(cx, cy, dotR * 1.45, 0, Math.PI * 2);
+        rctx.arc(cx, cy, dotR * 1.6, 0, Math.PI * 2);
         rctx.fill();
         rctx.restore();
 
         rctx.fillStyle = cCol;
         rctx.beginPath();
         rctx.arc(cx, cy, dotR, 0, Math.PI * 2);
+        rctx.fill();
+
+        // Crisp outer and inner ring outlines drawn clearly above center background
+        rctx.strokeStyle = bandHex;
+        rctx.lineWidth = 3.2;
+        rctx.beginPath();
+        rctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+        rctx.stroke();
+
+        rctx.strokeStyle = 'rgba(43, 140, 255, 0.92)';
+        rctx.lineWidth = 2.8;
+        rctx.beginPath();
+        rctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+        rctx.stroke();
+
+        rctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+        rctx.beginPath();
+        rctx.arc(cx + innerR, cy, 3.0, 0, Math.PI * 2);
+        rctx.fill();
+
+        rctx.fillStyle = '#22D3EE';
+        rctx.beginPath();
+        rctx.arc(cx + outerR, cy, 3.4, 0, Math.PI * 2);
         rctx.fill();
       }
 
@@ -2594,11 +2608,21 @@
         renderSpeciesColorPickers();
         const rMinInt = Math.round(state.rMin);
         const rMaxInt = Math.round(state.rMax);
+        const particleLegend = document.getElementById('legendParticleText');
         const coreLegend = document.getElementById('legendCoreText');
         const bandLegend = document.getElementById('legendBandText');
+        if (particleLegend) particleLegend.textContent = `Particle (${state.particleRadius.toFixed(1)} px)`;
         if (coreLegend) coreLegend.textContent = `Core Repel (< ${rMinInt} u)`;
         if (bandLegend) bandLegend.textContent = `Interact Zone (${rMinInt}–${rMaxInt} u)`;
-        drawRadiusDiagram(document.getElementById('radiusDiagramCanvas'), state.rMin, state.rMax, 220, '#FB7185');
+        drawRadiusDiagram(
+          document.getElementById('radiusDiagramCanvas'),
+          state.rMin,
+          state.rMax,
+          220,
+          '#FB7185',
+          state.particleRadius,
+          state.worldScale
+        );
       }
 
       function renderSpawnChips() {
