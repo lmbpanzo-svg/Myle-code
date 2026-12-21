@@ -123,6 +123,12 @@ class ParticleEngine(
     @Volatile var touchRadius: Float = 170f
     @Volatile var cameraZoom: Float = 1f
 
+    fun effectiveBrushScale(): Float =
+        (config.worldScale / cameraZoom.coerceAtLeast(0.15f)).coerceIn(0.15f, 32f)
+
+    fun effectiveTouchRadiusWorld(): Float =
+        config.brushRadius.coerceIn(30f, 360f) * effectiveBrushScale()
+
     // Synchronized render snapshot (copied in ~2 microseconds with zero allocation in standard mode)
     private val renderLock = Any()
     private val backSnapshot = RenderSnapshot(MAX_PARTICLES, MAX_SPECIES)
@@ -311,7 +317,8 @@ class ParticleEngine(
         ensureCapacity(current + toAdd)
         val sCount = config.speciesCount.coerceIn(1, MAX_SPECIES)
         val safeBrush = config.brushRadius.coerceIn(30f, 360f)
-        val scatter = (safeBrush * 0.35f) * config.worldScale.coerceIn(0.4f, MAX_WORLD_SCALE_STANDARD)
+        val viewScale = effectiveBrushScale()
+        val scatter = (safeBrush * 0.35f) * viewScale
         val selectedSpecies = config.spawnSpeciesIndex.takeIf { it in 0 until sCount }
         val wrap = config.boundaryMode == BoundaryMode.WRAP
         val margin = config.particleRadius.coerceAtLeast(2f)
@@ -339,7 +346,7 @@ class ParticleEngine(
                 posX[idx] = rawX.coerceIn(margin, (worldW - margin).coerceAtLeast(margin))
                 posY[idx] = rawY.coerceIn(margin, (worldH - margin).coerceAtLeast(margin))
             }
-            val speed = (30f + random.nextFloat() * 55f) * config.worldScale.coerceIn(0.5f, 3.0f)
+            val speed = (30f + random.nextFloat() * 55f) * viewScale.coerceIn(0.4f, 3.0f)
             velX[idx] = cos(angle) * speed
             velY[idx] = sin(angle) * speed
             prevDensity[idx] = 0
@@ -560,8 +567,8 @@ class ParticleEngine(
             tX = touchWorldX,
             tY = touchWorldY,
             tTool = touchTool,
-            tRadius = touchRadius,
-            tStrengthScale = (config.worldScale / cameraZoom.coerceAtLeast(0.15f)).coerceIn(0.5f, MAX_WORLD_SCALE_PC),
+            tRadius = effectiveTouchRadiusWorld(),
+            tStrengthScale = effectiveBrushScale().coerceIn(0.15f, MAX_WORLD_SCALE_PC),
             subDt = rawDt,
             crowdRepulsionEnabled = config.crowdRepulsionEnabled,
             crowdThreshold = config.crowdThreshold.coerceIn(3, 80),

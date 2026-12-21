@@ -1586,6 +1586,14 @@
         }
       }
 
+      function effectiveBrushScale() {
+        return Math.min(32, Math.max(0.15, state.worldScale / Math.max(0.15, state.cameraZoom)));
+      }
+
+      function effectiveTouchRadiusWorld() {
+        return Math.min(360, Math.max(30, state.brushRadius)) * effectiveBrushScale();
+      }
+
       function spawnParticlesAt(wx, wy, burstCount) {
         const cap = maxAllowedParticles();
         const current = state.particleCount;
@@ -1593,9 +1601,9 @@
         const toAdd = Math.min(burstCount, cap - current);
         ensureCapacity(current + toAdd);
         const sCount = state.speciesCount;
-        const scale = Math.min(MAX_WORLD_SCALE_STANDARD, Math.max(0.4, state.worldScale));
+        const viewScale = effectiveBrushScale();
         const safeBrushRadius = Math.min(360, Math.max(30, state.brushRadius));
-        const scatter = (safeBrushRadius * 0.35) * scale;
+        const scatter = (safeBrushRadius * 0.35) * viewScale;
         const fixedSp = state.spawnSpeciesIndex >= 0 && state.spawnSpeciesIndex < sCount
           ? state.spawnSpeciesIndex
           : -1;
@@ -1627,7 +1635,7 @@
             posX[idx] = Math.min(Math.max(margin, w - margin), Math.max(margin, rawX));
             posY[idx] = Math.min(Math.max(margin, h - margin), Math.max(margin, rawY));
           }
-          const speed = (30 + Math.random() * 55) * Math.min(2.5, Math.max(0.5, state.worldScale));
+          const speed = (30 + Math.random() * 55) * Math.min(3.0, Math.max(0.4, viewScale));
           velX[idx] = Math.cos(angle) * speed;
           velY[idx] = Math.sin(angle) * speed;
           prevDensity[idx] = 0;
@@ -1709,9 +1717,11 @@
         const invCrowdThresh = 1 / crowdThresh;
         const crowdStrength = state.crowdStrength;
 
+        const viewScale = effectiveBrushScale();
+        touch.radius = effectiveTouchRadiusWorld();
         const touchOn = touch.active && state.activeTool !== 'PAN_ZOOM' && state.activeTool !== 'SPAWN';
         const tX = touch.worldX, tY = touch.worldY, tR = touch.radius, tRSq = tR * tR;
-        const tStrengthScale = Math.min(MAX_WORLD_SCALE_PC, Math.max(0.5, state.worldScale / Math.max(0.15, state.cameraZoom)));
+        const tStrengthScale = Math.min(MAX_WORLD_SCALE_PC, Math.max(0.15, viewScale));
 
         for (let step = 0; step < subSteps; step++) {
           const minCellSize = Math.max(rMax, Math.sqrt((w * h) / MAX_GRID_CELLS));
@@ -1916,7 +1926,7 @@
           state.worldW = newW;
           state.worldH = newH;
         }
-        touch.radius = Math.min(360, Math.max(30, state.brushRadius)) * state.worldScale;
+        touch.radius = effectiveTouchRadiusWorld();
       }
 
       function render() {
@@ -1936,10 +1946,14 @@
           }
           // #060A14 in little-endian ABGR
           fastPixels32.fill(0xFF140A06);
+          const dprFast = Math.min(window.devicePixelRatio || 1, 2);
           const zoomScale = baseScale * state.cameraZoom;
           const offX = cx + state.cameraPanX - cx * state.cameraZoom;
           const offY = cy + state.cameraPanY - cy * state.cameraZoom;
-          const pxSize = state.particleCount > 80000 ? 1 : (state.particleCount > 25000 ? 2 : 3);
+          const refScaleFast = baseScale * Math.min(MAX_WORLD_SCALE_PC, Math.max(0.5, state.worldScale));
+          const adaptiveDiameterPx = Math.round(((state.particleRadius * dprFast) / Math.max(0.01, refScaleFast)) * 2 * zoomScale);
+          const maxPxCap = n > 80000 ? 2 : (n > 25000 ? 3 : 5);
+          const pxSize = Math.min(maxPxCap, Math.max(1, adaptiveDiameterPx));
           const pal = fastColorPalette32;
           for (let i = 0; i < n; i++) {
             const sx = (posX[i] * zoomScale + offX) | 0;
@@ -1984,8 +1998,10 @@
           ctx.fillStyle = '#060A14';
           ctx.fillRect(0, 0, cw, ch);
 
-          const effectiveRadius = state.particleRadius / Math.min(2.6, Math.max(0.75, Math.sqrt(state.worldScale)));
-          const worldR = (effectiveRadius * Math.min(window.devicePixelRatio || 1, 2)) / baseScale;
+          const dprRender = Math.min(window.devicePixelRatio || 1, 2);
+          const refScale = baseScale * Math.min(MAX_WORLD_SCALE_PC, Math.max(0.5, state.worldScale));
+          const minWorldR = (0.9 * dprRender) / Math.max(0.005, baseScale * state.cameraZoom);
+          const worldR = Math.max(minWorldR, (state.particleRadius * dprRender) / Math.max(0.01, refScale));
 
         if (state.trailsEnabled) {
           if (
@@ -2101,9 +2117,11 @@
             ringColor = '251,191,36';
           }
           const safeBrushR = Math.min(360, Math.max(30, state.brushRadius));
-          const rad = state.activeTool === 'SPAWN'
-            ? Math.max(10 * dpr, (safeBrushR * 0.35) * Math.min(MAX_WORLD_SCALE_STANDARD, Math.max(0.4, state.worldScale)) * baseScale * state.cameraZoom)
-            : touch.radius * baseScale * state.cameraZoom;
+          const previewViewScale = effectiveBrushScale();
+          const worldRPreview = state.activeTool === 'SPAWN'
+            ? (safeBrushR * 0.35) * previewViewScale
+            : safeBrushR * previewViewScale;
+          const rad = Math.max(10 * dpr, worldRPreview * baseScale * state.cameraZoom);
           const rx = touch.active ? touch.screenX * dpr : cw * 0.5;
           const ry = touch.active ? touch.screenY * dpr : ch * 0.5;
           ctx.save();
@@ -2215,6 +2233,7 @@
         const moved = state.cameraZoom !== 1 || Math.abs(state.cameraPanX) > 1 || Math.abs(state.cameraPanY) > 1;
         btnResetCam.style.display = moved ? 'inline-flex' : 'none';
         btnResetCam.textContent = `⟲ ${state.cameraZoom.toFixed(1)}x`;
+        if (state.brushSettingsOpen) renderBrushEditor();
       }
 
       btnResetCam.onclick = () => {
@@ -2356,9 +2375,15 @@
 
         card.classList.toggle('open', Boolean(state.brushSettingsOpen && state.showHud && !state.activeSheet));
         sl.value = String(Math.round(state.brushRadius));
-        val.textContent = state.activeTool === 'SPAWN'
-          ? `${Math.round(state.brushRadius)} u (spray ${Math.round(state.brushRadius * 0.35)} u)`
-          : `${Math.round(state.brushRadius)} u`;
+        const viewScale = effectiveBrushScale();
+        const effR = Math.round(state.brushRadius * viewScale);
+        if (state.activeTool === 'SPAWN') {
+          val.textContent = `${Math.round(effR * 0.35)} u spray (${effR} u)`;
+        } else if (Math.abs(viewScale - 1) > 0.08) {
+          val.textContent = `${effR} u (base ${Math.round(state.brushRadius)})`;
+        } else {
+          val.textContent = `${Math.round(state.brushRadius)} u`;
+        }
         if (title) {
           title.textContent = state.activeTool === 'SPAWN' ? 'Add Brush Size' : 'Brush Radius';
         }
@@ -2577,9 +2602,7 @@
         const innerR = Math.max(2.5, Math.min(outerR - 3, safeMin * pxPerUnit));
 
         const pPx = Math.min(12, Math.max(1.5, particleRadiusPx != null ? particleRadiusPx : 4.2));
-        const wScale = Math.min(3.0, Math.max(0.5, worldScale != null ? worldScale : 1.0));
-        const effectivePx = pPx / Math.min(1.55, Math.max(0.75, Math.sqrt(wScale)));
-        const particleWorldR = effectivePx * 1.45;
+        const particleWorldR = pPx * 1.45;
         const minDotR = Math.max(2.0, Math.min(w, h) * 0.011);
         const dotR = Math.max(minDotR, Math.min(maxAvail * 0.28, particleWorldR * pxPerUnit));
         const bandHex = '#2B8CFF';

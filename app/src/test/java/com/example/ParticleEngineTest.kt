@@ -448,5 +448,28 @@ class ParticleEngineTest {
         assertEquals(dxBefore, x1After - x0After, 0.5f)
         assertEquals(dyBefore, y1After - y0After, 0.5f)
     }
+
+    @Test
+    fun `brush tools adapt radius and force scale to worldScale and cameraZoom`() {
+        val engine = ParticleEngine(Random(77))
+        val cfg = SimulationConfig(
+            particleCount = 50,
+            speciesCount = 4,
+            worldScale = 10.0f,
+            brushRadius = 150f,
+            pcModeEnabled = true,
+        )
+        engine.updateConfig(cfg)
+
+        // Zoomed out at 1x inside 10x world -> 10x brush scale
+        engine.cameraZoom = 1.0f
+        assertEquals(10.0f, engine.effectiveBrushScale(), 0.001f)
+        assertEquals(1500f, engine.effectiveTouchRadiusWorld(), 0.5f)
+
+        // Zoomed in 10x inside 10x world -> exact 1:1 sculpting scale
+        engine.cameraZoom = 10.0f
+        assertEquals(1.0f, engine.effectiveBrushScale(), 0.001f)
+        assertEquals(150f, engine.effectiveTouchRadiusWorld(), 0.5f)
+    }
 }
 

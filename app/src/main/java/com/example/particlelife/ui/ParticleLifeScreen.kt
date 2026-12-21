@@ -596,8 +596,12 @@ private fun BrushEditorCard(
         TouchTool.SPAWN -> "Add Brush"
         TouchTool.PAN_ZOOM -> "Brush Settings"
     }
+    val viewScale = (state.config.worldScale / state.cameraZoom.coerceAtLeast(0.15f)).coerceIn(0.15f, 32f)
+    val effectiveRadius = (state.config.brushRadius * viewScale).roundToInt()
     val radiusLabel = if (state.activeTool == TouchTool.SPAWN) {
-        "${(state.config.brushRadius * 0.35f).roundToInt()} u spray (${state.config.brushRadius.roundToInt()} u)"
+        "${(effectiveRadius * 0.35f).roundToInt()} u spray ($effectiveRadius u)"
+    } else if (kotlin.math.abs(viewScale - 1f) > 0.08f) {
+        "$effectiveRadius u (base ${state.config.brushRadius.roundToInt()})"
     } else {
         "${state.config.brushRadius.roundToInt()} u"
     }

@@ -286,9 +286,12 @@ fun ParticleCanvas(
         val cx = canvasW * 0.5f
         val cy = canvasH * 0.5f
 
-        val effectiveRadius = latestConfig.particleRadius / sqrt(latestConfig.worldScale).coerceIn(0.75f, 2.6f)
-        val radiusWorld = effectiveRadius / baseScale.coerceAtLeast(0.01f)
-        val strokeCore = (radiusWorld * 2f).coerceAtLeast(1.5f)
+        val worldScaleFactor = latestConfig.worldScale.coerceIn(0.5f, ParticleEngine.MAX_WORLD_SCALE_PC)
+        val refScale = baseScale * worldScaleFactor
+        val minRadiusWorld = 0.9f / (baseScale * cameraZoom).coerceAtLeast(0.005f)
+        val radiusWorld = (latestConfig.particleRadius / refScale.coerceAtLeast(0.01f))
+            .coerceAtLeast(minRadiusWorld)
+        val strokeCore = (radiusWorld * 2f).coerceAtLeast(1.2f)
         val strokeGlow = strokeCore * 2.8f
 
         val sCount = uiSnapshot.speciesCount
@@ -380,7 +383,7 @@ fun ParticleCanvas(
 
         val prevStroke = corePaints[0].strokeWidth
         if (highCountMode) {
-            val crispStroke = (radiusWorld * 1.4f).coerceIn(1.0f, 3.5f)
+            val crispStroke = (radiusWorld * 1.6f).coerceIn(1.0f, 12.0f)
             for (s in 0 until sCount) {
                 corePaints[s].strokeWidth = crispStroke
                 val count = uiSnapshot.speciesCounts[s]
@@ -419,11 +422,12 @@ fun ParticleCanvas(
                 TouchTool.PAN_ZOOM -> Color.Transparent
             }
             if (ringColor != Color.Transparent) {
+                val viewScale = (latestConfig.worldScale / cameraZoom.coerceAtLeast(0.15f)).coerceIn(0.15f, 32f)
+                val baseBrush = latestConfig.brushRadius.coerceIn(30f, 360f)
                 val worldRadius = if (activeTool == TouchTool.SPAWN) {
-                    (latestConfig.brushRadius.coerceIn(30f, 360f) * 0.35f) *
-                        latestConfig.worldScale.coerceIn(0.4f, ParticleEngine.MAX_WORLD_SCALE_STANDARD)
+                    (baseBrush * 0.35f) * viewScale
                 } else {
-                    engine.touchRadius
+                    baseBrush * viewScale
                 }
                 val radiusPx = (worldRadius * baseScale * cameraZoom).coerceAtLeast(10.dp.toPx())
                 drawCircle(

@@ -137,8 +137,8 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
             normalizedW = minWorld
             normalizedH = minWorld * aspect
         }
-        engine.touchRadius = _uiState.value.config.brushRadius.coerceIn(30f, 360f) * safeScale
         engine.setWorldBounds(normalizedW, normalizedH, rescalePositions = rescalePositions)
+        engine.touchRadius = engine.effectiveTouchRadiusWorld()
     }
 
     fun togglePlayPause() {
@@ -192,8 +192,8 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
             ParticleEngine.MAX_WORLD_SCALE_STANDARD
         }
         val safeScale = _uiState.value.config.worldScale.coerceIn(0.5f, maxScale)
-        engine.touchRadius = safe * safeScale
         updateConfig { it.copy(brushRadius = safe) }
+        engine.touchRadius = engine.effectiveTouchRadiusWorld()
     }
 
     fun setSpawnSpeciesIndex(speciesIndex: Int) {
@@ -223,6 +223,7 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
         val maxZoom = if (pc) 16.0f else 6.0f
         val clampedZoom = zoom.coerceIn(minZoom, maxZoom)
         engine.cameraZoom = clampedZoom
+        engine.touchRadius = engine.effectiveTouchRadiusWorld()
         _uiState.update {
             it.copy(
                 cameraZoom = clampedZoom,
@@ -234,6 +235,7 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
 
     fun resetCamera() {
         engine.cameraZoom = 1f
+        engine.touchRadius = engine.effectiveTouchRadiusWorld()
         _uiState.update { it.copy(cameraZoom = 1f, cameraPanX = 0f, cameraPanY = 0f) }
     }
 

@@ -54,7 +54,7 @@ fun InteractionRadiusDiagram(
     val safeMin = rMin.coerceIn(4f, safeMax * 0.90f)
     val scaleMax = maxRange.coerceAtLeast(safeMax).coerceAtLeast(45f)
     val safeParticlePx = particleRadiusPx.coerceIn(1.5f, 12f)
-    val safeWorldScale = worldScale.coerceIn(0.5f, 3.0f)
+    val safeWorldScale = worldScale.coerceIn(0.5f, 10.0f)
 
     if (showLegend) {
         Row(
@@ -181,9 +181,8 @@ private fun RadiusRingCanvas(
         val outerR = (safeMax * pxPerUnit).coerceIn(10f, maxAvail)
         val innerR = (safeMin * pxPerUnit).coerceIn(1.5.dp.toPx(), outerR - 2f)
 
-        // Convert screen particle pixel radius into matching world-unit scale
-        val effectivePx = particleRadiusPx / sqrt(worldScale).coerceIn(0.75f, 1.55f)
-        val particleWorldR = effectivePx * 1.45f
+        // Particle radius is now true-to-world-size across all Area Sizes
+        val particleWorldR = particleRadiusPx * 1.45f
         val dotR = (particleWorldR * pxPerUnit).coerceIn(1.1.dp.toPx(), (maxAvail * 0.28f).coerceAtLeast(2.dp.toPx()))
 
         // Subtle outer reference ring showing slider ceiling
