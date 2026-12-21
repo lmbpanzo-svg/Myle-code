@@ -62,6 +62,14 @@ data class SimulationConfig(
     val worldScale: Float = 1.0f,
     val brushRadius: Float = 170f,
     val spawnSpeciesIndex: Int = -1,
+    val randomForceMin: Float = -1.0f,
+    val randomForceMax: Float = 1.0f,
+    val randomRMaxMin: Float = 55f,
+    val randomRMaxMax: Float = 210f,
+    val randomRMinMin: Float = 10f,
+    val randomRMinMax: Float = 85f,
+    val randomizeRadiiWithRules: Boolean = false,
+    val pcModeEnabled: Boolean = false,
 )
 
 @Immutable

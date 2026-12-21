@@ -20,6 +20,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -37,6 +39,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -98,9 +101,61 @@ fun PhysicsControlSheet(
     onCrowdStrengthChange: (Float) -> Unit,
     onCrowdRadiusFactorChange: (Float) -> Unit,
     onWorldScaleChange: (Float) -> Unit,
+    onPcModeChange: (Boolean) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var showPcWarning by remember { mutableStateOf(false) }
+
+    if (showPcWarning) {
+        AlertDialog(
+            onDismissRequest = { showPcWarning = false },
+            containerColor = ObsidianElevated,
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.Warning,
+                    contentDescription = null,
+                    tint = LabAmber,
+                )
+            },
+            title = {
+                Text("Enable PC Mode?", color = LabTextPrimary)
+            },
+            text = {
+                Text(
+                    text = "PC Mode unlocks up to 250,000 particles and a 10× larger simulation area. " +
+                        "On mobile phones and tablets, high particle counts can cause heavy lag, " +
+                        "overheating, battery drain, or out-of-memory crashes. Continue?",
+                    color = LabTextSecondary,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showPcWarning = false
+                        onPcModeChange(true)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = LabAmber,
+                        contentColor = ObsidianVoid,
+                    ),
+                    modifier = Modifier.testTag("confirm_pc_mode_button"),
+                ) {
+                    Text("Enable PC Mode")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showPcWarning = false },
+                    modifier = Modifier.testTag("cancel_pc_mode_button"),
+                ) {
+                    Text("Cancel", color = LabTextSecondary)
+                }
+            },
+        )
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -139,14 +194,38 @@ fun PhysicsControlSheet(
 
         // Population Section
         SectionCard(title = "Population") {
+            val maxParticles = if (config.pcModeEnabled) 250_000f else 4_000f
             LabeledSlider(
                 label = "Particles",
-                valueText = "${config.particleCount}",
-                value = config.particleCount.toFloat(),
-                range = 100f..4000f,
+                valueText = String.format(Locale.US, "%,d", config.particleCount),
+                value = config.particleCount.toFloat().coerceIn(100f, maxParticles),
+                range = 100f..maxParticles,
                 onValueChange = { onParticleCountChange(it.roundToInt()) },
                 testTag = "slider_particle_count",
             )
+            if (config.pcModeEnabled) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf(20_000 to "20k", 50_000 to "50k", 100_000 to "100k", 200_000 to "200k", 250_000 to "250k").forEach { (presetCount, lbl) ->
+                        FilterChip(
+                            selected = config.particleCount == presetCount,
+                            onClick = { onParticleCountChange(presetCount) },
+                            label = { Text(lbl) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = LabAmber.copy(alpha = 0.24f),
+                                selectedLabelColor = LabAmber,
+                                containerColor = ObsidianVoid,
+                                labelColor = LabTextSecondary,
+                            ),
+                            modifier = Modifier.testTag("pc_count_$lbl"),
+                        )
+                    }
+                }
+            }
             LabeledSlider(
                 label = "Species (Colors)",
                 valueText = "${config.speciesCount}",
@@ -156,6 +235,50 @@ fun PhysicsControlSheet(
                 onValueChange = { onSpeciesCountChange(it.roundToInt()) },
                 testTag = "slider_species_count",
             )
+
+            // PC Mode Switch with Mobile Warning
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (config.pcModeEnabled) LabAmber.copy(alpha = 0.14f) else ObsidianVoid)
+                    .border(
+                        width = 1.dp,
+                        color = if (config.pcModeEnabled) LabAmber.copy(alpha = 0.6f) else ObsidianOutline,
+                        shape = RoundedCornerShape(12.dp),
+                    )
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                    Text(
+                        text = "PC Mode (200k+ & Big Area)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (config.pcModeEnabled) LabAmber else LabTextPrimary,
+                    )
+                    Text(
+                        text = if (config.pcModeEnabled) {
+                            "Active: up to 250,000 particles & 10× area. May lag on mobile."
+                        } else {
+                            "Warning: built for desktop/PC hardware"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (config.pcModeEnabled) LabAmber.copy(alpha = 0.85f) else LabTextSecondary,
+                    )
+                }
+                Switch(
+                    checked = config.pcModeEnabled,
+                    onCheckedChange = { wantOn ->
+                        if (wantOn) showPcWarning = true else onPcModeChange(false)
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = ObsidianVoid,
+                        checkedTrackColor = LabAmber,
+                    ),
+                    modifier = Modifier.testTag("switch_pc_mode"),
+                )
+            }
         }
 
         // Force Law Section
@@ -277,11 +400,12 @@ fun PhysicsControlSheet(
 
         // Boundary & Spawn Section
         SectionCard(title = "Space & Spawn") {
+            val maxAreaScale = if (config.pcModeEnabled) 10.0f else 3.0f
             LabeledSlider(
                 label = "Area Size",
                 valueText = String.format(Locale.US, "%.1fx", config.worldScale),
-                value = config.worldScale,
-                range = 0.5f..3.0f,
+                value = config.worldScale.coerceIn(0.5f, maxAreaScale),
+                range = 0.5f..maxAreaScale,
                 onValueChange = onWorldScaleChange,
                 testTag = "slider_world_scale",
             )

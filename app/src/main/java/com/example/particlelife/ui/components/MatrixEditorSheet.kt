@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.LayersClear
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -39,6 +40,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -115,6 +117,18 @@ fun MatrixEditorSheet(
     onSaveCustomPreset: (String) -> Unit,
     onSelectCustomPreset: (MatrixPreset) -> Unit,
     onRemoveCustomPreset: (String) -> Unit,
+    randomForceMin: Float,
+    randomForceMax: Float,
+    randomRMaxMin: Float,
+    randomRMaxMax: Float,
+    randomRMinMin: Float,
+    randomRMinMax: Float,
+    randomizeRadiiWithRules: Boolean,
+    onRandomForceRangeChange: (Float, Float) -> Unit,
+    onRandomRMaxRangeChange: (Float, Float) -> Unit,
+    onRandomRMinRangeChange: (Float, Float) -> Unit,
+    onToggleRandomizeRadiiWithRules: () -> Unit,
+    onResetRandomizerLimits: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -127,6 +141,7 @@ fun MatrixEditorSheet(
     val pairRMin = minRadiusMatrix.getOrElse(pairIdx) { globalRMin }.coerceIn(5f, (pairRMax * 0.85f).coerceAtLeast(10f))
 
     var showCustomPresetDialog by remember { mutableStateOf(false) }
+    var showRandomizerLimits by remember { mutableStateOf(false) }
 
     if (showCustomPresetDialog) {
         MatrixCustomPresetDialog(
@@ -260,6 +275,26 @@ fun MatrixEditorSheet(
                 colors = chipColors(),
                 modifier = Modifier.testTag("matrix_randomize_chip"),
             )
+            FilterChip(
+                selected = showRandomizerLimits,
+                onClick = { showRandomizerLimits = !showRandomizerLimits },
+                label = { Text("Limits") },
+                leadingIcon = {
+                    Icon(
+                        Icons.Rounded.Tune,
+                        contentDescription = null,
+                        tint = if (showRandomizerLimits) LabAmber else LabTextSecondary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = LabAmber.copy(alpha = 0.22f),
+                    selectedLabelColor = LabAmber,
+                    containerColor = ObsidianElevated,
+                    labelColor = LabTextPrimary,
+                ),
+                modifier = Modifier.testTag("matrix_randomizer_limits_chip"),
+            )
             if (matrixEditMode == MatrixEditMode.FORCE) {
                 FilterChip(
                     selected = false,
@@ -310,6 +345,128 @@ fun MatrixEditorSheet(
                     colors = chipColors(),
                     modifier = Modifier.testTag("matrix_reset_radius_chip"),
                 )
+            }
+        }
+
+        if (showRandomizerLimits) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ObsidianElevated)
+                    .border(1.dp, LabAmber.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .testTag("randomizer_limits_card"),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Randomizer Limits",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = LabAmber,
+                    )
+                    TextButton(
+                        onClick = onResetRandomizerLimits,
+                        modifier = Modifier.testTag("reset_randomizer_limits"),
+                    ) {
+                        Text("Reset", color = LabCyan, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("Force Range", style = MaterialTheme.typography.bodySmall, color = LabTextSecondary)
+                    Text(
+                        text = String.format(Locale.US, "%+.2f to %+.2f", randomForceMin, randomForceMax),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LabEmerald,
+                    )
+                }
+                RangeSlider(
+                    value = randomForceMin.coerceIn(-1f, 1f)..randomForceMax.coerceIn(randomForceMin.coerceIn(-1f, 1f), 1f),
+                    onValueChange = { range -> onRandomForceRangeChange(range.start, range.endInclusive) },
+                    valueRange = -1f..1f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = LabEmerald,
+                        activeTrackColor = LabEmerald,
+                        inactiveTrackColor = ObsidianOutline,
+                    ),
+                    modifier = Modifier.testTag("slider_random_force_range"),
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("Max Radius Range", style = MaterialTheme.typography.bodySmall, color = LabTextSecondary)
+                    Text(
+                        text = "${randomRMaxMin.roundToInt()}–${randomRMaxMax.roundToInt()} u",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LabCyan,
+                    )
+                }
+                RangeSlider(
+                    value = randomRMaxMin.coerceIn(30f, 240f)..randomRMaxMax.coerceIn(randomRMaxMin.coerceIn(30f, 240f), 240f),
+                    onValueChange = { range -> onRandomRMaxRangeChange(range.start, range.endInclusive) },
+                    valueRange = 30f..240f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = LabCyan,
+                        activeTrackColor = LabCyan,
+                        inactiveTrackColor = ObsidianOutline,
+                    ),
+                    modifier = Modifier.testTag("slider_random_rmax_range"),
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("Min Radius Range", style = MaterialTheme.typography.bodySmall, color = LabTextSecondary)
+                    Text(
+                        text = "${randomRMinMin.roundToInt()}–${randomRMinMax.roundToInt()} u",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LabAmber,
+                    )
+                }
+                RangeSlider(
+                    value = randomRMinMin.coerceIn(5f, 180f)..randomRMinMax.coerceIn(randomRMinMin.coerceIn(5f, 180f), 180f),
+                    onValueChange = { range -> onRandomRMinRangeChange(range.start, range.endInclusive) },
+                    valueRange = 5f..180f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = LabAmber,
+                        activeTrackColor = LabAmber,
+                        inactiveTrackColor = ObsidianOutline,
+                    ),
+                    modifier = Modifier.testTag("slider_random_rmin_range"),
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Also randomize radii on Rules tap",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LabTextPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = randomizeRadiiWithRules,
+                        onCheckedChange = { onToggleRandomizeRadiiWithRules() },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = ObsidianVoid,
+                            checkedTrackColor = LabAmber,
+                        ),
+                        modifier = Modifier.testTag("switch_randomize_radii_rules"),
+                    )
+                }
             }
         }
 

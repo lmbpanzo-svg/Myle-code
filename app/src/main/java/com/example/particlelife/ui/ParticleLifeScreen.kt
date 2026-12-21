@@ -395,6 +395,18 @@ private fun ActiveSheetContent(
             onSaveCustomPreset = { name -> viewModel.saveCustomPreset(name) },
             onSelectCustomPreset = viewModel::applyPreset,
             onRemoveCustomPreset = viewModel::removePreset,
+            randomForceMin = state.config.randomForceMin,
+            randomForceMax = state.config.randomForceMax,
+            randomRMaxMin = state.config.randomRMaxMin,
+            randomRMaxMax = state.config.randomRMaxMax,
+            randomRMinMin = state.config.randomRMinMin,
+            randomRMinMax = state.config.randomRMinMax,
+            randomizeRadiiWithRules = state.config.randomizeRadiiWithRules,
+            onRandomForceRangeChange = viewModel::setRandomForceRange,
+            onRandomRMaxRangeChange = viewModel::setRandomRMaxRange,
+            onRandomRMinRangeChange = viewModel::setRandomRMinRange,
+            onToggleRandomizeRadiiWithRules = viewModel::toggleRandomizeRadiiWithRules,
+            onResetRandomizerLimits = viewModel::resetRandomizerLimits,
             onClose = viewModel::closeSheet,
         )
         ActiveSheet.PHYSICS -> PhysicsControlSheet(
@@ -421,6 +433,7 @@ private fun ActiveSheetContent(
             onCrowdStrengthChange = viewModel::setCrowdStrength,
             onCrowdRadiusFactorChange = viewModel::setCrowdRadiusFactor,
             onWorldScaleChange = viewModel::setWorldScale,
+            onPcModeChange = viewModel::setPcModeEnabled,
             onClose = viewModel::closeSheet,
         )
         ActiveSheet.PRESETS -> PresetsSheet(
@@ -498,6 +511,18 @@ private fun TouchToolStrip(
             testTag = "tool_pan",
         )
 
+        if (state.cameraZoom != 1f || state.cameraPanX != 0f || state.cameraPanY != 0f) {
+            TouchToolPill(
+                label = String.format(Locale.US, "%.1fx", state.cameraZoom),
+                icon = Icons.Rounded.ZoomOutMap,
+                selected = true,
+                accent = LabCyan,
+                compact = compact,
+                onClick = viewModel::resetCamera,
+                testTag = "reset_camera_button",
+            )
+        }
+
         val selectedColor = state.config.spawnSpeciesIndex
             .takeIf { it in 0 until state.config.speciesCount }
             ?.let { state.speciesColors.getOrElse(it) { SpeciesPalette[it % SpeciesPalette.size] } }
@@ -540,18 +565,6 @@ private fun TouchToolStrip(
                 text = brushLabel,
                 style = MaterialTheme.typography.labelSmall,
                 color = if (state.brushSettingsOpen) LabEmerald else LabTextPrimary,
-            )
-        }
-
-        if (state.cameraZoom != 1f || state.cameraPanX != 0f || state.cameraPanY != 0f) {
-            TouchToolPill(
-                label = String.format(Locale.US, "%.1fx", state.cameraZoom),
-                icon = Icons.Rounded.ZoomOutMap,
-                selected = true,
-                accent = LabCyan,
-                compact = compact,
-                onClick = viewModel::resetCamera,
-                testTag = "reset_camera_button",
             )
         }
     }

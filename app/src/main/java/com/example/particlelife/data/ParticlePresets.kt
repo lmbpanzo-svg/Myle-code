@@ -248,16 +248,20 @@ object ParticlePresets {
     fun randomMatrix(
         speciesCount: Int,
         symmetric: Boolean,
+        minVal: Float = -1f,
+        maxVal: Float = 1f,
         random: Random = Random.Default,
     ): List<Float> {
+        val lo = minVal.coerceIn(-1f, 1f)
+        val hi = maxVal.coerceIn(lo, 1f)
         val arr = FloatArray(speciesCount * speciesCount)
         for (i in 0 until speciesCount) {
             for (j in 0 until speciesCount) {
                 if (symmetric && j < i) {
                     arr[i * speciesCount + j] = arr[j * speciesCount + i]
                 } else {
-                    val v = (random.nextFloat() * 2f - 1f)
-                    arr[i * speciesCount + j] = ((v * 20f).roundToInt() / 20f).coerceIn(-1f, 1f)
+                    val v = lo + random.nextFloat() * (hi - lo)
+                    arr[i * speciesCount + j] = ((v * 20f).roundToInt() / 20f).coerceIn(lo, hi)
                 }
             }
         }

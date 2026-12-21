@@ -20,15 +20,31 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 
 class RenderSnapshot(
-    maxParticles: Int,
-    maxSpecies: Int,
+    initialMaxParticles: Int,
+    private val maxSpecies: Int,
 ) {
-    val speciesPoints: Array<FloatArray> = Array(maxSpecies) { FloatArray(maxParticles * 2) }
+    var capacity: Int = initialMaxParticles
+        private set
+    var speciesPoints: Array<FloatArray> = Array(maxSpecies) { FloatArray(initialMaxParticles * 2) }
+        private set
     val speciesCounts: IntArray = IntArray(maxSpecies)
     var worldWidth: Float = 1000f
     var worldHeight: Float = 1600f
     var speciesCount: Int = 6
     var totalParticles: Int = 0
+
+    fun ensureCapacity(minParticles: Int) {
+        if (minParticles <= capacity) return
+        val nextCap = minParticles
+        speciesPoints = Array(maxSpecies) { FloatArray(nextCap * 2) }
+        capacity = nextCap
+    }
+
+    fun shrinkTo(maxParticles: Int) {
+        if (capacity <= maxParticles) return
+        speciesPoints = Array(maxSpecies) { FloatArray(maxParticles * 2) }
+        capacity = maxParticles
+    }
 }
 
 class ParticleEngine(
@@ -36,8 +52,14 @@ class ParticleEngine(
 ) {
     companion object {
         const val MAX_PARTICLES = 4000
+        const val PC_MAX_PARTICLES = 250_000
+        const val MAX_WORLD_SCALE_STANDARD = 3.0f
+        const val MAX_WORLD_SCALE_PC = 10.0f
         const val MAX_SPECIES = 8
         private const val PARALLEL_THRESHOLD = 450
+        private const val HIGH_COUNT_NEIGHBOR_CAP = 42
+        private const val HIGH_COUNT_THRESHOLD = 12_000
+        private const val MAX_GRID_CELLS = 262_144
 
         /**
          * Canonical Tom Mohr Particle Life piecewise force curve.
@@ -67,18 +89,19 @@ class ParticleEngine(
         }
     }
 
-    // Struct-of-Arrays (SoA) particle state for cache locality & zero GC
-    private val posX = FloatArray(MAX_PARTICLES)
-    private val posY = FloatArray(MAX_PARTICLES)
-    private val velX = FloatArray(MAX_PARTICLES)
-    private val velY = FloatArray(MAX_PARTICLES)
-    private val types = IntArray(MAX_PARTICLES)
+    // Struct-of-Arrays (SoA) particle state — lazily resized only when PC Mode is enabled
+    private var arrayCapacity: Int = MAX_PARTICLES
+    private var posX = FloatArray(MAX_PARTICLES)
+    private var posY = FloatArray(MAX_PARTICLES)
+    private var velX = FloatArray(MAX_PARTICLES)
+    private var velY = FloatArray(MAX_PARTICLES)
+    private var types = IntArray(MAX_PARTICLES)
     private var prevDensity = IntArray(MAX_PARTICLES)
     private var nextDensity = IntArray(MAX_PARTICLES)
 
     // Flat spatial hash grid linked list
     private var gridHead = IntArray(4096)
-    private val gridNext = IntArray(MAX_PARTICLES)
+    private var gridNext = IntArray(MAX_PARTICLES)
 
     // Flattened interaction matrices (MAX_SPECIES x MAX_SPECIES)
     private val matrix = FloatArray(MAX_SPECIES * MAX_SPECIES)
@@ -99,24 +122,74 @@ class ParticleEngine(
     @Volatile var touchTool: TouchTool = TouchTool.ATTRACT
     @Volatile var touchRadius: Float = 170f
 
-    // Synchronized render snapshot (copied in ~2 microseconds with zero allocation)
+    // Synchronized render snapshot (copied in ~2 microseconds with zero allocation in standard mode)
     private val renderLock = Any()
     private val backSnapshot = RenderSnapshot(MAX_PARTICLES, MAX_SPECIES)
     val snapshotVersion = AtomicLong(0L)
 
-    private val workerCount = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+    private val workerCount = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
 
     init {
         respawnParticles(config.spawnPattern)
+    }
+
+    private fun maxAllowedParticles(cfg: SimulationConfig = config): Int =
+        if (cfg.pcModeEnabled) PC_MAX_PARTICLES else MAX_PARTICLES
+
+    private fun maxAllowedWorldScale(cfg: SimulationConfig = config): Float =
+        if (cfg.pcModeEnabled) MAX_WORLD_SCALE_PC else MAX_WORLD_SCALE_STANDARD
+
+    private fun ensureCapacity(required: Int) {
+        if (required <= arrayCapacity) return
+        val newCap = maxOf(required, (arrayCapacity * 2).coerceAtMost(PC_MAX_PARTICLES))
+            .coerceAtMost(PC_MAX_PARTICLES)
+        posX = posX.copyOf(newCap)
+        posY = posY.copyOf(newCap)
+        velX = velX.copyOf(newCap)
+        velY = velY.copyOf(newCap)
+        types = types.copyOf(newCap)
+        prevDensity = prevDensity.copyOf(newCap)
+        nextDensity = nextDensity.copyOf(newCap)
+        gridNext = gridNext.copyOf(newCap)
+        synchronized(renderLock) {
+            backSnapshot.ensureCapacity(newCap)
+        }
+        arrayCapacity = newCap
+    }
+
+    private fun shrinkCapacityIfIdle() {
+        if (config.pcModeEnabled || arrayCapacity <= MAX_PARTICLES) return
+        val target = MAX_PARTICLES
+        posX = posX.copyOf(target)
+        posY = posY.copyOf(target)
+        velX = velX.copyOf(target)
+        velY = velY.copyOf(target)
+        types = types.copyOf(target)
+        prevDensity = prevDensity.copyOf(target)
+        nextDensity = nextDensity.copyOf(target)
+        gridNext = gridNext.copyOf(target)
+        synchronized(renderLock) {
+            backSnapshot.shrinkTo(target)
+        }
+        arrayCapacity = target
     }
 
     @Synchronized
     fun updateConfig(newConfig: SimulationConfig, respawnIfCountChanged: Boolean = true) {
         val oldCount = particleCount
         val oldSpecies = config.speciesCount
-        config = newConfig
-        val clampedCount = newConfig.particleCount.coerceIn(10, MAX_PARTICLES)
+        val maxParticles = maxAllowedParticles(newConfig)
+        val clampedCount = newConfig.particleCount.coerceIn(10, maxParticles)
         val clampedSpecies = newConfig.speciesCount.coerceIn(1, MAX_SPECIES)
+        config = newConfig.copy(
+            particleCount = clampedCount,
+            speciesCount = clampedSpecies,
+            worldScale = newConfig.worldScale.coerceIn(0.5f, maxAllowedWorldScale(newConfig)),
+        )
+
+        if (clampedCount > arrayCapacity) {
+            ensureCapacity(clampedCount)
+        }
 
         if (clampedSpecies != oldSpecies) {
             if (clampedSpecies > oldSpecies) {
@@ -137,6 +210,9 @@ class ParticleEngine(
                 }
             }
             particleCount = clampedCount
+        }
+        if (!config.pcModeEnabled && arrayCapacity > MAX_PARTICLES) {
+            shrinkCapacityIfIdle()
         }
         publishSnapshot()
     }
@@ -194,11 +270,13 @@ class ParticleEngine(
 
     @Synchronized
     fun respawnParticles(pattern: SpawnPattern = config.spawnPattern) {
-        val n = config.particleCount.coerceIn(10, MAX_PARTICLES)
+        val maxParticles = maxAllowedParticles()
+        val n = config.particleCount.coerceIn(10, maxParticles)
         val s = config.speciesCount.coerceIn(1, MAX_SPECIES)
+        ensureCapacity(n)
         particleCount = n
-        Arrays.fill(prevDensity, 0, MAX_PARTICLES, 0)
-        Arrays.fill(nextDensity, 0, MAX_PARTICLES, 0)
+        Arrays.fill(prevDensity, 0, n, 0)
+        Arrays.fill(nextDensity, 0, n, 0)
         for (i in 0 until n) {
             spawnSingleParticle(i, pattern, s)
         }
@@ -207,12 +285,14 @@ class ParticleEngine(
 
     @Synchronized
     fun spawnParticlesAt(worldX: Float, worldY: Float, burstCount: Int): Int {
+        val maxParticles = maxAllowedParticles()
         val current = particleCount
-        if (current >= MAX_PARTICLES) return current
-        val toAdd = burstCount.coerceIn(1, MAX_PARTICLES - current)
+        if (current >= maxParticles) return current
+        val toAdd = burstCount.coerceIn(1, maxParticles - current)
+        ensureCapacity(current + toAdd)
         val sCount = config.speciesCount.coerceIn(1, MAX_SPECIES)
         val safeBrush = config.brushRadius.coerceIn(30f, 360f)
-        val scatter = (safeBrush * 0.35f) * config.worldScale.coerceIn(0.4f, 3.5f)
+        val scatter = (safeBrush * 0.35f) * config.worldScale.coerceIn(0.4f, MAX_WORLD_SCALE_PC)
         val selectedSpecies = config.spawnSpeciesIndex.takeIf { it in 0 until sCount }
         val wrap = config.boundaryMode == BoundaryMode.WRAP
         val margin = config.particleRadius.coerceAtLeast(2f)
@@ -240,7 +320,7 @@ class ParticleEngine(
                 posX[idx] = rawX.coerceIn(margin, (worldW - margin).coerceAtLeast(margin))
                 posY[idx] = rawY.coerceIn(margin, (worldH - margin).coerceAtLeast(margin))
             }
-            val speed = (30f + random.nextFloat() * 55f) * config.worldScale.coerceIn(0.5f, 2.5f)
+            val speed = (30f + random.nextFloat() * 55f) * config.worldScale.coerceIn(0.5f, 3.0f)
             velX[idx] = cos(angle) * speed
             velY[idx] = sin(angle) * speed
             prevDensity[idx] = 0
@@ -395,6 +475,7 @@ class ParticleEngine(
         val crowdThreshold: Int,
         val crowdStrength: Float,
         val crowdRadius: Float,
+        val maxNeighbors: Int,
     )
 
     private fun swapDensityBuffers() {
@@ -417,11 +498,12 @@ class ParticleEngine(
         val rMax = maxPairR.coerceIn(25f, 300f)
         val w = worldW
         val h = worldH
-        val cols = floor(w / rMax).toInt().coerceAtLeast(1)
-        val rows = floor(h / rMax).toInt().coerceAtLeast(1)
+        val minCellSize = sqrt((w * h) / MAX_GRID_CELLS.toFloat()).coerceAtLeast(rMax)
+        val cols = floor(w / minCellSize).toInt().coerceAtLeast(1)
+        val rows = floor(h / minCellSize).toInt().coerceAtLeast(1)
         val totalCells = cols * rows
         if (gridHead.size < totalCells) {
-            gridHead = IntArray(totalCells * 2)
+            gridHead = IntArray((totalCells * 2).coerceAtMost(MAX_GRID_CELLS * 2))
         }
         Arrays.fill(gridHead, 0, totalCells, -1)
 
@@ -464,6 +546,7 @@ class ParticleEngine(
             crowdThreshold = config.crowdThreshold.coerceIn(3, 80),
             crowdStrength = config.crowdStrength.coerceIn(0.1f, 6.0f),
             crowdRadius = crowdRadius,
+            maxNeighbors = if (n > HIGH_COUNT_THRESHOLD) HIGH_COUNT_NEIGHBOR_CAP else Int.MAX_VALUE,
         )
     }
 
@@ -501,6 +584,7 @@ class ParticleEngine(
         val crowdThresh = g.crowdThreshold
         val invCrowdThresh = 1f / crowdThresh.toFloat()
         val crowdStrength = g.crowdStrength
+        val maxNeighbors = g.maxNeighbors
 
         for (i in startIdx until endIdx) {
             val xi = posX[i]
@@ -508,11 +592,12 @@ class ParticleEngine(
             val typeOffset = types[i] * MAX_SPECIES
             val densityI = prevDensity[i]
             var localCount = 0
+            var checked = 0
             var totalFx = 0f
             var totalFy = 0f
 
             if (smallGrid) {
-                for (ny in 0 until rows) {
+                outerSmall@ for (ny in 0 until rows) {
                     val rowOffset = ny * cols
                     for (nx in 0 until cols) {
                         var j = gridHead[rowOffset + nx]
@@ -529,6 +614,7 @@ class ParticleEngine(
                                 val pairRMax = maxRadiusMatrix[pairIdx]
                                 val pairRMaxSq = pairRMax * pairRMax
                                 if (distSq < pairRMaxSq) {
+                                    checked++
                                     if (distSq < crowdRadiusSq) {
                                         localCount++
                                     }
@@ -557,10 +643,10 @@ class ParticleEngine(
                                         totalFx += dx * s
                                         totalFy += dy * s
                                     } else {
-                                        // Slight deterministic separation for stacked particles
                                         totalFx += ((i and 3) - 1.5f) * 0.1f
                                         totalFy += (((i shr 2) and 3) - 1.5f) * 0.1f
                                     }
+                                    if (checked >= maxNeighbors) break@outerSmall
                                 }
                             }
                             j = gridNext[j]
@@ -571,7 +657,7 @@ class ParticleEngine(
                 val cx = (xi * invCellW).toInt().coerceIn(0, cols - 1)
                 val cy = (yi * invCellH).toInt().coerceIn(0, rows - 1)
 
-                for (dyCell in -1..1) {
+                outerGrid@ for (dyCell in -1..1) {
                     var ny = cy + dyCell
                     if (wrap) {
                         if (ny < 0) ny += rows else if (ny >= rows) ny -= rows
@@ -602,6 +688,7 @@ class ParticleEngine(
                                 val pairRMax = maxRadiusMatrix[pairIdx]
                                 val pairRMaxSq = pairRMax * pairRMax
                                 if (distSq < pairRMaxSq) {
+                                    checked++
                                     if (distSq < crowdRadiusSq) {
                                         localCount++
                                     }
@@ -633,6 +720,7 @@ class ParticleEngine(
                                         totalFx += ((i and 3) - 1.5f) * 0.1f
                                         totalFy += (((i shr 2) and 3) - 1.5f) * 0.1f
                                     }
+                                    if (checked >= maxNeighbors) break@outerGrid
                                 }
                             }
                             j = gridNext[j]
@@ -729,6 +817,7 @@ class ParticleEngine(
         val n = particleCount
         val sCount = config.speciesCount.coerceIn(1, MAX_SPECIES)
         synchronized(renderLock) {
+            backSnapshot.ensureCapacity(n)
             Arrays.fill(backSnapshot.speciesCounts, 0, MAX_SPECIES, 0)
             for (i in 0 until n) {
                 val s = types[i]
@@ -750,15 +839,16 @@ class ParticleEngine(
 
     /**
      * Copies the latest particle coordinates into a caller-owned RenderSnapshot.
-     * Takes ~2 microseconds and makes zero allocations on the UI thread.
      */
     fun copyLatestSnapshot(dest: RenderSnapshot) {
         synchronized(renderLock) {
+            val total = backSnapshot.totalParticles
+            dest.ensureCapacity(total)
             val sCount = backSnapshot.speciesCount
             dest.speciesCount = sCount
             dest.worldWidth = backSnapshot.worldWidth
             dest.worldHeight = backSnapshot.worldHeight
-            dest.totalParticles = backSnapshot.totalParticles
+            dest.totalParticles = total
             for (s in 0 until sCount) {
                 val c = backSnapshot.speciesCounts[s]
                 dest.speciesCounts[s] = c

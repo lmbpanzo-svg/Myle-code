@@ -841,10 +841,42 @@
       <div class="chip-row">
         <button class="pill-btn active-emerald" id="btnMatrixCustomPreset">★ Custom Preset</button>
         <button class="pill-btn" id="btnRandomMatrix">🎲 Randomize</button>
+        <button class="pill-btn" id="btnToggleRandomLimits">⚙ Limits</button>
         <button class="pill-btn" id="btnSnakeMatrix">🐍 Snakes</button>
         <button class="pill-btn" id="btnClusterMatrix">⚛ Clusters</button>
         <button class="pill-btn" id="btnZeroMatrix">∅ Zero</button>
         <button class="pill-btn" id="btnResetRadiusGlobal" style="display:none;">↻ Match Global</button>
+      </div>
+      <div id="randomizerLimitsCard" class="section-card" style="display:none; border-color: rgba(251, 191, 36, 0.45);">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <div class="section-title" style="margin:0; color:var(--amber);">Randomizer Limits</div>
+          <button class="pill-btn" id="btnResetRandomLimits" style="padding:4px 10px; font-size:11px;">↺ Reset</button>
+        </div>
+        <div class="slider-row">
+          <div class="slider-labels"><span>Force Min / Max</span><span class="slider-val" id="valRandomForceRange">-1.00 to +1.00</span></div>
+          <div style="display:flex; gap:8px;">
+            <input type="range" id="slRandForceMin" min="-1" max="1" step="0.05" value="-1" aria-label="Random force min" style="flex:1;" />
+            <input type="range" id="slRandForceMax" min="-1" max="1" step="0.05" value="1" aria-label="Random force max" style="flex:1;" />
+          </div>
+        </div>
+        <div class="slider-row">
+          <div class="slider-labels"><span>Max Radius Min / Max</span><span class="slider-val" id="valRandomRMaxRange">55–210 u</span></div>
+          <div style="display:flex; gap:8px;">
+            <input type="range" id="slRandRMaxMin" min="30" max="240" step="5" value="55" aria-label="Random max radius min" style="flex:1;" />
+            <input type="range" id="slRandRMaxMax" min="30" max="240" step="5" value="210" aria-label="Random max radius max" style="flex:1;" />
+          </div>
+        </div>
+        <div class="slider-row">
+          <div class="slider-labels"><span>Min Radius Min / Max</span><span class="slider-val" id="valRandomRMinRange">10–85 u</span></div>
+          <div style="display:flex; gap:8px;">
+            <input type="range" id="slRandRMinMin" min="5" max="180" step="5" value="10" aria-label="Random min radius min" style="flex:1;" />
+            <input type="range" id="slRandRMinMax" min="5" max="180" step="5" value="85" aria-label="Random min radius max" style="flex:1;" />
+          </div>
+        </div>
+        <label class="switch-row">
+          <span style="font-size:12px;">Also randomize radii on Rules tap</span>
+          <input type="checkbox" id="chkRandomizeRadiiRules" />
+        </label>
       </div>
       <div class="section-card">
         <label class="switch-row">
@@ -888,9 +920,25 @@
           <div class="slider-labels"><span>Particles</span><span class="slider-val" id="valParticles">900</span></div>
           <input type="range" id="slParticles" min="100" max="4000" step="50" value="900" />
         </div>
+        <div class="chip-row" id="pcCountChips" style="display:none; gap:6px; overflow-x:auto;">
+          <button class="pill-btn" data-pc-count="20000">20k</button>
+          <button class="pill-btn" data-pc-count="50000">50k</button>
+          <button class="pill-btn" data-pc-count="100000">100k</button>
+          <button class="pill-btn" data-pc-count="200000">200k</button>
+          <button class="pill-btn" data-pc-count="250000">250k</button>
+        </div>
         <div class="slider-row">
           <div class="slider-labels"><span>Species (Colors)</span><span class="slider-val" id="valSpecies">6</span></div>
           <input type="range" id="slSpecies" min="1" max="8" step="1" value="6" />
+        </div>
+        <div id="pcModeCard" style="border:1px solid var(--outline); border-radius:12px; padding:8px 10px; background:var(--void);">
+          <label class="switch-row">
+            <div>
+              <div style="font-size:13px;" id="pcModeTitle"><strong>PC Mode (200k+ &amp; Big Area)</strong></div>
+              <div class="switch-sub" id="pcModeSub">Warning: built for desktop/PC hardware</div>
+            </div>
+            <input type="checkbox" id="chkPcMode" />
+          </label>
         </div>
       </div>
 
@@ -1064,8 +1112,8 @@
         <button class="pill-btn" data-tool="VORTEX">🌀 Vortex</button>
         <button class="pill-btn" data-tool="SPAWN">＋ Add</button>
         <button class="pill-btn" data-tool="PAN_ZOOM">✋ Pan</button>
-        <button class="pill-btn" id="btnBrushSettings" title="Edit brush radius and color" aria-label="Edit brush settings">🎨 170u</button>
         <button class="pill-btn active-cyan" id="btnResetCam" style="display:none;">⟲ 1.0x</button>
+        <button class="pill-btn" id="btnBrushSettings" title="Edit brush radius and color" aria-label="Edit brush settings">🎨 170u</button>
       </div>
 
       <div class="dock">
@@ -1098,9 +1146,39 @@
     </div>
   </div>
 
+  <!-- PC Mode Mobile Warning Modal -->
+  <div id="pcModeWarningModal" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="sheet-header">
+        <div>
+          <div class="sheet-title" style="font-size:17px; color:var(--amber);">⚠ Enable PC Mode?</div>
+          <div class="sheet-subtitle">High-performance desktop simulation mode</div>
+        </div>
+        <button class="close-btn" id="btnClosePcModal">✕</button>
+      </div>
+      <div style="font-size:13px; color:var(--text-primary); line-height:1.45;">
+        PC Mode unlocks up to <strong>250,000 particles</strong> and a <strong>10× larger area</strong>.
+        On mobile phones or tablets, high particle counts can cause severe lag, overheating, battery drain, or browser crashes.
+      </div>
+      <div id="mobileDetectedNotice" style="display:none; font-size:12px; color:var(--coral); background:rgba(251,113,133,0.12); border:1px solid rgba(251,113,133,0.4); border-radius:10px; padding:8px 10px;">
+        Mobile/touch device detected — proceed with caution and start around 20k–50k particles.
+      </div>
+      <div class="chip-row" style="justify-content:flex-end;">
+        <button class="pill-btn" id="btnCancelPcMode">Cancel</button>
+        <button class="pill-btn active-amber" id="btnConfirmPcMode">Enable PC Mode</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     (() => {
       const MAX_PARTICLES = 4000;
+      const PC_MAX_PARTICLES = 250000;
+      const MAX_WORLD_SCALE_STANDARD = 3.0;
+      const MAX_WORLD_SCALE_PC = 10.0;
+      const HIGH_COUNT_THRESHOLD = 12000;
+      const HIGH_COUNT_NEIGHBOR_CAP = 42;
+      const MAX_GRID_CELLS = 262144;
       const MAX_SPECIES = 8;
       const DEFAULT_SPECIES_COLORS = [
         '#FF4D6D', '#00E5FF', '#22E58A', '#FFB703',
@@ -1138,14 +1216,17 @@
         return out;
       }
 
-      function randomMatrix(n, symmetric) {
+      function randomMatrix(n, symmetric, minVal = -1, maxVal = 1) {
+        const lo = Math.min(1, Math.max(-1, minVal));
+        const hi = Math.min(1, Math.max(lo, maxVal));
         const arr = new Array(n * n).fill(0);
         for (let i = 0; i < n; i++) {
           for (let j = 0; j < n; j++) {
             if (symmetric && j < i) {
               arr[i * n + j] = arr[j * n + i];
             } else {
-              arr[i * n + j] = Math.round((Math.random() * 2 - 1) * 20) / 20;
+              const raw = lo + Math.random() * (hi - lo);
+              arr[i * n + j] = Math.min(hi, Math.max(lo, Math.round(raw * 20) / 20));
             }
           }
         }
@@ -1322,6 +1403,15 @@
         brushRadius: 170,
         spawnSpeciesIndex: -1,
         brushSettingsOpen: false,
+        randomForceMin: -1.0,
+        randomForceMax: 1.0,
+        randomRMaxMin: 55,
+        randomRMaxMax: 210,
+        randomRMinMin: 10,
+        randomRMinMax: 85,
+        randomizeRadiiWithRules: false,
+        randomizerLimitsOpen: false,
+        pcModeEnabled: false,
         worldScale: 1.0,
         worldW: 1000,
         worldH: 1000,
@@ -1330,24 +1420,85 @@
         cameraPanY: 0,
       };
 
-      // Struct-of-Arrays Particle Buffers
-      const posX = new Float32Array(MAX_PARTICLES);
-      const posY = new Float32Array(MAX_PARTICLES);
-      const velX = new Float32Array(MAX_PARTICLES);
-      const velY = new Float32Array(MAX_PARTICLES);
-      const types = new Int32Array(MAX_PARTICLES);
+      // Struct-of-Arrays Particle Buffers (lazily expanded in PC Mode)
+      let arrayCapacity = MAX_PARTICLES;
+      let posX = new Float32Array(MAX_PARTICLES);
+      let posY = new Float32Array(MAX_PARTICLES);
+      let velX = new Float32Array(MAX_PARTICLES);
+      let velY = new Float32Array(MAX_PARTICLES);
+      let types = new Int32Array(MAX_PARTICLES);
       let prevDensity = new Int32Array(MAX_PARTICLES);
       let nextDensity = new Int32Array(MAX_PARTICLES);
       let gridHead = new Int32Array(4096);
-      const gridNext = new Int32Array(MAX_PARTICLES);
+      let gridNext = new Int32Array(MAX_PARTICLES);
       const matrix = new Float32Array(MAX_SPECIES * MAX_SPECIES);
       const maxRadiusMatrix = new Float32Array(MAX_SPECIES * MAX_SPECIES).fill(115);
       const minRadiusMatrix = new Float32Array(MAX_SPECIES * MAX_SPECIES).fill(34.5);
 
-      // Grouped coordinates for fast species batch rendering
+      // Grouped coordinates for fast species batch rendering (standard mode)
       const speciesBucketsX = Array.from({ length: MAX_SPECIES }, () => new Float32Array(MAX_PARTICLES));
       const speciesBucketsY = Array.from({ length: MAX_SPECIES }, () => new Float32Array(MAX_PARTICLES));
       const speciesCounts = new Int32Array(MAX_SPECIES);
+
+      // Direct pixel buffer for high-count PC Mode (200k+ particles)
+      let fastImageData = null;
+      let fastPixels32 = null;
+      let fastColorPalette32 = new Uint32Array(MAX_SPECIES);
+
+      function rebuildFastPalette32() {
+        for (let s = 0; s < MAX_SPECIES; s++) {
+          const clean = (speciesColors[s] || '#FFFFFF').replace('#', '');
+          const r = parseInt(clean.slice(0, 2), 16) || 255;
+          const g = parseInt(clean.slice(2, 4), 16) || 255;
+          const b = parseInt(clean.slice(4, 6), 16) || 255;
+          // Little-endian ABGR packed pixel
+          fastColorPalette32[s] = (255 << 24) | (b << 16) | (g << 8) | r;
+        }
+      }
+      rebuildFastPalette32();
+
+      function maxAllowedParticles() {
+        return state.pcModeEnabled ? PC_MAX_PARTICLES : MAX_PARTICLES;
+      }
+
+      function maxAllowedWorldScale() {
+        return state.pcModeEnabled ? MAX_WORLD_SCALE_PC : MAX_WORLD_SCALE_STANDARD;
+      }
+
+      function resizeParticleArray(arr, newCap, Ctor) {
+        const next = new Ctor(newCap);
+        next.set(arr.subarray(0, Math.min(arr.length, newCap)));
+        return next;
+      }
+
+      function ensureCapacity(required) {
+        if (required <= arrayCapacity) return;
+        const nextCap = Math.min(PC_MAX_PARTICLES, Math.max(required, arrayCapacity * 2));
+        posX = resizeParticleArray(posX, nextCap, Float32Array);
+        posY = resizeParticleArray(posY, nextCap, Float32Array);
+        velX = resizeParticleArray(velX, nextCap, Float32Array);
+        velY = resizeParticleArray(velY, nextCap, Float32Array);
+        types = resizeParticleArray(types, nextCap, Int32Array);
+        prevDensity = resizeParticleArray(prevDensity, nextCap, Int32Array);
+        nextDensity = resizeParticleArray(nextDensity, nextCap, Int32Array);
+        gridNext = resizeParticleArray(gridNext, nextCap, Int32Array);
+        arrayCapacity = nextCap;
+      }
+
+      function shrinkCapacityIfIdle() {
+        if (state.pcModeEnabled || arrayCapacity <= MAX_PARTICLES) return;
+        posX = resizeParticleArray(posX, MAX_PARTICLES, Float32Array);
+        posY = resizeParticleArray(posY, MAX_PARTICLES, Float32Array);
+        velX = resizeParticleArray(velX, MAX_PARTICLES, Float32Array);
+        velY = resizeParticleArray(velY, MAX_PARTICLES, Float32Array);
+        types = resizeParticleArray(types, MAX_PARTICLES, Int32Array);
+        prevDensity = resizeParticleArray(prevDensity, MAX_PARTICLES, Int32Array);
+        nextDensity = resizeParticleArray(nextDensity, MAX_PARTICLES, Int32Array);
+        gridNext = resizeParticleArray(gridNext, MAX_PARTICLES, Int32Array);
+        arrayCapacity = MAX_PARTICLES;
+        fastImageData = null;
+        fastPixels32 = null;
+      }
 
       // Touch / Pointer Interaction State
       const touch = { active: false, worldX: 0, worldY: 0, screenX: 0, screenY: 0, radius: 170 };
@@ -1426,19 +1577,22 @@
       }
 
       function respawnParticles(pattern = state.spawnPattern) {
-        prevDensity.fill(0);
-        nextDensity.fill(0);
+        ensureCapacity(state.particleCount);
+        prevDensity.fill(0, 0, state.particleCount);
+        nextDensity.fill(0, 0, state.particleCount);
         for (let i = 0; i < state.particleCount; i++) {
           spawnSingleParticle(i, pattern, state.speciesCount);
         }
       }
 
       function spawnParticlesAt(wx, wy, burstCount) {
+        const cap = maxAllowedParticles();
         const current = state.particleCount;
-        if (current >= MAX_PARTICLES) return current;
-        const toAdd = Math.min(burstCount, MAX_PARTICLES - current);
+        if (current >= cap) return current;
+        const toAdd = Math.min(burstCount, cap - current);
+        ensureCapacity(current + toAdd);
         const sCount = state.speciesCount;
-        const scale = Math.min(3.5, Math.max(0.4, state.worldScale));
+        const scale = Math.min(MAX_WORLD_SCALE_PC, Math.max(0.4, state.worldScale));
         const safeBrushRadius = Math.min(360, Math.max(30, state.brushRadius));
         const scatter = (safeBrushRadius * 0.35) * scale;
         const fixedSp = state.spawnSpeciesIndex >= 0 && state.spawnSpeciesIndex < sCount
@@ -1480,7 +1634,7 @@
         }
 
         state.particleCount = current + toAdd;
-        document.getElementById('valParticles').textContent = state.particleCount;
+        document.getElementById('valParticles').textContent = state.particleCount.toLocaleString();
         document.getElementById('slParticles').value = state.particleCount;
         return state.particleCount;
       }
@@ -1558,10 +1712,11 @@
         const tX = touch.worldX, tY = touch.worldY, tR = touch.radius, tRSq = tR * tR;
 
         for (let step = 0; step < subSteps; step++) {
-          const cols = Math.max(1, Math.floor(w / rMax));
-          const rows = Math.max(1, Math.floor(h / rMax));
+          const minCellSize = Math.max(rMax, Math.sqrt((w * h) / MAX_GRID_CELLS));
+          const cols = Math.max(1, Math.floor(w / minCellSize));
+          const rows = Math.max(1, Math.floor(h / minCellSize));
           const totalCells = cols * rows;
-          if (gridHead.length < totalCells) gridHead = new Int32Array(totalCells * 2);
+          if (gridHead.length < totalCells) gridHead = new Int32Array(Math.min(MAX_GRID_CELLS * 2, totalCells * 2));
           gridHead.fill(-1, 0, totalCells);
 
           const invCellW = cols / w;
@@ -1575,6 +1730,7 @@
           }
 
           const smallGrid = cols <= 2 || rows <= 2;
+          const maxNeighbors = n > HIGH_COUNT_THRESHOLD ? HIGH_COUNT_NEIGHBOR_CAP : 999999;
 
           for (let i = 0; i < n; i++) {
             const xi = posX[i];
@@ -1582,9 +1738,11 @@
             const typeOffset = types[i] * MAX_SPECIES;
             const densityI = prevDensity[i];
             let localCount = 0;
+            let checked = 0;
             let totalFx = 0, totalFy = 0;
 
             const processCell = (cellIdx) => {
+              if (checked >= maxNeighbors) return;
               let j = gridHead[cellIdx];
               while (j !== -1) {
                 if (j !== i) {
@@ -1598,6 +1756,7 @@
                   const pairIdx = typeOffset + types[j];
                   const pairRMax = maxRadiusMatrix[pairIdx];
                   if (distSq < pairRMax * pairRMax) {
+                    checked++;
                     if (distSq < crowdRadiusSq) localCount++;
                     if (distSq > 1e-4) {
                       const dist = Math.sqrt(distSq);
@@ -1627,6 +1786,7 @@
                       totalFx += ((i & 3) - 1.5) * 0.1;
                       totalFy += (((i >> 2) & 3) - 1.5) * 0.1;
                     }
+                    if (checked >= maxNeighbors) break;
                   }
                 }
                 j = gridNext[j];
@@ -1747,21 +1907,65 @@
         const cy = ch * 0.5;
         const sCount = state.speciesCount;
 
-        speciesCounts.fill(0, 0, sCount);
-        for (let i = 0; i < state.particleCount; i++) {
-          const s = types[i];
-          if (s < sCount) {
-            const idx = speciesCounts[s]++;
-            speciesBucketsX[s][idx] = posX[i];
-            speciesBucketsY[s][idx] = posY[i];
+        const n = state.particleCount;
+        if (n > MAX_PARTICLES) {
+          // Ultra-fast ImageData pixel splat path for PC Mode (up to 250k+ particles)
+          if (!fastImageData || fastImageData.width !== cw || fastImageData.height !== ch) {
+            fastImageData = ctx.createImageData(cw, ch);
+            fastPixels32 = new Uint32Array(fastImageData.data.buffer);
           }
-        }
+          // #060A14 in little-endian ABGR
+          fastPixels32.fill(0xFF140A06);
+          const zoomScale = baseScale * state.cameraZoom;
+          const offX = cx + state.cameraPanX - cx * state.cameraZoom;
+          const offY = cy + state.cameraPanY - cy * state.cameraZoom;
+          const pxSize = state.particleCount > 80000 ? 1 : (state.particleCount > 25000 ? 2 : 3);
+          const pal = fastColorPalette32;
+          for (let i = 0; i < n; i++) {
+            const sx = (posX[i] * zoomScale + offX) | 0;
+            const sy = (posY[i] * zoomScale + offY) | 0;
+            if (sx >= 0 && sx < cw && sy >= 0 && sy < ch) {
+              const col32 = pal[types[i]];
+              if (pxSize === 1) {
+                fastPixels32[sy * cw + sx] = col32;
+              } else {
+                const maxDy = Math.min(pxSize, ch - sy);
+                const maxDx = Math.min(pxSize, cw - sx);
+                for (let dy = 0; dy < maxDy; dy++) {
+                  const rowOff = (sy + dy) * cw + sx;
+                  for (let dx = 0; dx < maxDx; dx++) fastPixels32[rowOff + dx] = col32;
+                }
+              }
+            }
+          }
+          ctx.putImageData(fastImageData, 0, 0);
+          if (state.boundaryMode === 'BOUNCE' || state.cameraZoom !== 1 || state.cameraPanX !== 0 || state.cameraPanY !== 0) {
+            ctx.save();
+            ctx.translate(cx + state.cameraPanX, cy + state.cameraPanY);
+            ctx.scale(state.cameraZoom, state.cameraZoom);
+            ctx.translate(-cx, -cy);
+            ctx.scale(baseScale, baseScale);
+            ctx.strokeStyle = 'rgba(34, 51, 84, 0.75)';
+            ctx.lineWidth = 2 / baseScale;
+            ctx.strokeRect(0, 0, state.worldW, state.worldH);
+            ctx.restore();
+          }
+        } else {
+          speciesCounts.fill(0, 0, sCount);
+          for (let i = 0; i < n; i++) {
+            const s = types[i];
+            if (s < sCount) {
+              const idx = speciesCounts[s]++;
+              speciesBucketsX[s][idx] = posX[i];
+              speciesBucketsY[s][idx] = posY[i];
+            }
+          }
 
-        ctx.fillStyle = '#060A14';
-        ctx.fillRect(0, 0, cw, ch);
+          ctx.fillStyle = '#060A14';
+          ctx.fillRect(0, 0, cw, ch);
 
-        const effectiveRadius = state.particleRadius / Math.min(1.55, Math.max(0.75, Math.sqrt(state.worldScale)));
-        const worldR = (effectiveRadius * Math.min(window.devicePixelRatio || 1, 2)) / baseScale;
+          const effectiveRadius = state.particleRadius / Math.min(1.55, Math.max(0.75, Math.sqrt(state.worldScale)));
+          const worldR = (effectiveRadius * Math.min(window.devicePixelRatio || 1, 2)) / baseScale;
 
         if (state.trailsEnabled) {
           if (
@@ -1858,6 +2062,7 @@
           ctx.fill();
         }
         ctx.restore();
+        }
 
         const showBrushPreview = state.brushSettingsOpen && !state.activeSheet && state.showHud;
         if ((touch.active || showBrushPreview) && state.activeTool !== 'PAN_ZOOM') {
@@ -1943,7 +2148,8 @@
           const dist = Math.hypot(dx, dy);
           const mid = { x: (pts[0].x + pts[1].x) * 0.5, y: (pts[0].y + pts[1].y) * 0.5 };
           if (lastPinchDist !== null && lastPanMid !== null) {
-            state.cameraZoom = Math.min(4.5, Math.max(0.5, state.cameraZoom * (dist / lastPinchDist)));
+            const minZoom = state.pcModeEnabled ? 0.15 : 0.5;
+            state.cameraZoom = Math.min(6.0, Math.max(minZoom, state.cameraZoom * (dist / lastPinchDist)));
             state.cameraPanX += (mid.x - lastPanMid.x) * dpr;
             state.cameraPanY += (mid.y - lastPanMid.y) * dpr;
             updateCamResetBtn();
@@ -1972,7 +2178,8 @@
       canvas.addEventListener('wheel', (e) => {
         e.preventDefault();
         const factor = e.deltaY < 0 ? 1.1 : 0.9;
-        state.cameraZoom = Math.min(4.5, Math.max(0.5, state.cameraZoom * factor));
+        const minZoom = state.pcModeEnabled ? 0.15 : 0.5;
+        state.cameraZoom = Math.min(6.0, Math.max(minZoom, state.cameraZoom * factor));
         updateCamResetBtn();
       }, { passive: false });
 
@@ -2032,7 +2239,14 @@
       document.getElementById('btnSpawn').onclick = () => respawnParticles();
       document.getElementById('btnRespawnNow').onclick = () => respawnParticles();
       document.getElementById('btnRules').onclick = () => {
-        setMatrixValues(randomMatrix(state.speciesCount, state.symmetricMatrix), state.speciesCount);
+        setMatrixValues(
+          randomMatrix(state.speciesCount, state.symmetricMatrix, state.randomForceMin, state.randomForceMax),
+          state.speciesCount
+        );
+        if (state.randomizeRadiiWithRules) {
+          randomizeMaxRadiusMatrix();
+          randomizeMinRadiusMatrix();
+        }
         state.activePresetId = null;
         if (state.activeSheet === 'MATRIX') renderMatrixEditor();
         renderPresetsList();
@@ -2160,12 +2374,17 @@
       }
 
       document.getElementById('btnBrushSettings').onclick = () => {
-        state.brushSettingsOpen = !state.brushSettingsOpen;
-        renderBrushEditor();
+        const nextOpen = !state.brushSettingsOpen;
+        state.brushSettingsOpen = nextOpen;
+        if (!nextOpen) {
+          selectTool('PAN_ZOOM');
+        } else {
+          renderBrushEditor();
+        }
       };
       document.getElementById('btnCloseBrushEditor').onclick = () => {
         state.brushSettingsOpen = false;
-        renderBrushEditor();
+        selectTool('PAN_ZOOM');
       };
       document.getElementById('slBrushRadius').oninput = (e) => {
         const nextR = Math.min(360, Math.max(30, parseFloat(e.target.value)));
@@ -2485,29 +2704,111 @@
       }
 
       document.getElementById('sliderCellVal').oninput = (e) => updateSelectedCell(parseFloat(e.target.value));
+      function randomizeMaxRadiusMatrix() {
+        const lo = Math.min(240, Math.max(30, state.randomRMaxMin));
+        const hi = Math.min(240, Math.max(lo, state.randomRMaxMax));
+        for (let i = 0; i < state.speciesCount; i++) {
+          for (let j = 0; j < state.speciesCount; j++) {
+            const v = (state.symmetricMatrix && j < i)
+              ? maxRadiusMatrix[j * MAX_SPECIES + i]
+              : Math.round(lo + Math.random() * (hi - lo));
+            maxRadiusMatrix[i * MAX_SPECIES + j] = v;
+            minRadiusMatrix[i * MAX_SPECIES + j] = Math.min(minRadiusMatrix[i * MAX_SPECIES + j], Math.max(10, v * 0.85));
+          }
+        }
+      }
+
+      function randomizeMinRadiusMatrix() {
+        const lo = Math.min(180, Math.max(5, state.randomRMinMin));
+        const hi = Math.min(180, Math.max(lo, state.randomRMinMax));
+        for (let i = 0; i < state.speciesCount; i++) {
+          for (let j = 0; j < state.speciesCount; j++) {
+            const cap = Math.max(10, maxRadiusMatrix[i * MAX_SPECIES + j] * 0.85);
+            const v = (state.symmetricMatrix && j < i)
+              ? Math.min(cap, minRadiusMatrix[j * MAX_SPECIES + i])
+              : Math.min(cap, Math.round(lo + Math.random() * (hi - lo)));
+            minRadiusMatrix[i * MAX_SPECIES + j] = v;
+          }
+        }
+      }
+
+      function syncRandomizerLimitsUI() {
+        const card = document.getElementById('randomizerLimitsCard');
+        const toggleBtn = document.getElementById('btnToggleRandomLimits');
+        if (card) card.style.display = state.randomizerLimitsOpen ? 'flex' : 'none';
+        if (toggleBtn) toggleBtn.className = 'pill-btn' + (state.randomizerLimitsOpen ? ' active-amber' : '');
+        const fMin = state.randomForceMin, fMax = state.randomForceMax;
+        document.getElementById('valRandomForceRange').textContent = `${fMin >= 0 ? '+' : ''}${fMin.toFixed(2)} to ${fMax >= 0 ? '+' : ''}${fMax.toFixed(2)}`;
+        document.getElementById('slRandForceMin').value = String(fMin);
+        document.getElementById('slRandForceMax').value = String(fMax);
+        document.getElementById('valRandomRMaxRange').textContent = `${Math.round(state.randomRMaxMin)}–${Math.round(state.randomRMaxMax)} u`;
+        document.getElementById('slRandRMaxMin').value = String(Math.round(state.randomRMaxMin));
+        document.getElementById('slRandRMaxMax').value = String(Math.round(state.randomRMaxMax));
+        document.getElementById('valRandomRMinRange').textContent = `${Math.round(state.randomRMinMin)}–${Math.round(state.randomRMinMax)} u`;
+        document.getElementById('slRandRMinMin').value = String(Math.round(state.randomRMinMin));
+        document.getElementById('slRandRMinMax').value = String(Math.round(state.randomRMinMax));
+        document.getElementById('chkRandomizeRadiiRules').checked = state.randomizeRadiiWithRules;
+      }
+
+      document.getElementById('btnToggleRandomLimits').onclick = () => {
+        state.randomizerLimitsOpen = !state.randomizerLimitsOpen;
+        syncRandomizerLimitsUI();
+      };
+      document.getElementById('btnResetRandomLimits').onclick = () => {
+        state.randomForceMin = -1.0; state.randomForceMax = 1.0;
+        state.randomRMaxMin = 55; state.randomRMaxMax = 210;
+        state.randomRMinMin = 10; state.randomRMinMax = 85;
+        state.randomizeRadiiWithRules = false;
+        syncRandomizerLimitsUI();
+      };
+      document.getElementById('slRandForceMin').oninput = (e) => {
+        state.randomForceMin = parseFloat(e.target.value);
+        if (state.randomForceMin > state.randomForceMax) state.randomForceMax = state.randomForceMin;
+        syncRandomizerLimitsUI();
+      };
+      document.getElementById('slRandForceMax').oninput = (e) => {
+        state.randomForceMax = parseFloat(e.target.value);
+        if (state.randomForceMax < state.randomForceMin) state.randomForceMin = state.randomForceMax;
+        syncRandomizerLimitsUI();
+      };
+      document.getElementById('slRandRMaxMin').oninput = (e) => {
+        state.randomRMaxMin = parseFloat(e.target.value);
+        if (state.randomRMaxMin > state.randomRMaxMax) state.randomRMaxMax = state.randomRMaxMin;
+        syncRandomizerLimitsUI();
+      };
+      document.getElementById('slRandRMaxMax').oninput = (e) => {
+        state.randomRMaxMax = parseFloat(e.target.value);
+        if (state.randomRMaxMax < state.randomRMaxMin) state.randomRMaxMin = state.randomRMaxMax;
+        syncRandomizerLimitsUI();
+      };
+      document.getElementById('slRandRMinMin').oninput = (e) => {
+        state.randomRMinMin = parseFloat(e.target.value);
+        if (state.randomRMinMin > state.randomRMinMax) state.randomRMinMax = state.randomRMinMin;
+        syncRandomizerLimitsUI();
+      };
+      document.getElementById('slRandRMinMax').oninput = (e) => {
+        state.randomRMinMax = parseFloat(e.target.value);
+        if (state.randomRMinMax < state.randomRMinMin) state.randomRMinMin = state.randomRMinMax;
+        syncRandomizerLimitsUI();
+      };
+      document.getElementById('chkRandomizeRadiiRules').onchange = (e) => {
+        state.randomizeRadiiWithRules = e.target.checked;
+      };
+
       document.getElementById('btnRandomMatrix').onclick = () => {
         if (state.matrixEditMode === 'FORCE') {
-          setMatrixValues(randomMatrix(state.speciesCount, state.symmetricMatrix), state.speciesCount);
+          setMatrixValues(
+            randomMatrix(state.speciesCount, state.symmetricMatrix, state.randomForceMin, state.randomForceMax),
+            state.speciesCount
+          );
+          if (state.randomizeRadiiWithRules) {
+            randomizeMaxRadiusMatrix();
+            randomizeMinRadiusMatrix();
+          }
         } else if (state.matrixEditMode === 'MAX_RADIUS') {
-          for (let i = 0; i < state.speciesCount; i++) {
-            for (let j = 0; j < state.speciesCount; j++) {
-              const v = (state.symmetricMatrix && j < i)
-                ? maxRadiusMatrix[j * MAX_SPECIES + i]
-                : Math.round(55 + Math.random() * 155);
-              maxRadiusMatrix[i * MAX_SPECIES + j] = v;
-              minRadiusMatrix[i * MAX_SPECIES + j] = Math.min(minRadiusMatrix[i * MAX_SPECIES + j], Math.max(10, v * 0.85));
-            }
-          }
+          randomizeMaxRadiusMatrix();
         } else {
-          for (let i = 0; i < state.speciesCount; i++) {
-            for (let j = 0; j < state.speciesCount; j++) {
-              const cap = Math.max(10, maxRadiusMatrix[i * MAX_SPECIES + j] * 0.85);
-              const v = (state.symmetricMatrix && j < i)
-                ? Math.min(cap, minRadiusMatrix[j * MAX_SPECIES + i])
-                : Math.min(cap, Math.round(10 + Math.random() * 75));
-              minRadiusMatrix[i * MAX_SPECIES + j] = v;
-            }
-          }
+          randomizeMinRadiusMatrix();
         }
         state.activePresetId = null;
         renderMatrixEditor();
@@ -2563,13 +2864,62 @@
       };
 
       // Physics Sliders & Controls
-      document.getElementById('slParticles').oninput = (e) => {
-        const next = parseInt(e.target.value, 10);
+      function setParticleCount(raw) {
+        const cap = maxAllowedParticles();
+        const snapped = raw > 50000
+          ? Math.round(raw / 2500) * 2500
+          : raw > 4000
+            ? Math.round(raw / 500) * 500
+            : Math.round(raw / 50) * 50;
+        const next = Math.min(cap, Math.max(100, snapped));
+        ensureCapacity(next);
         if (next > state.particleCount) {
           for (let i = state.particleCount; i < next; i++) spawnSingleParticle(i, state.spawnPattern, state.speciesCount);
         }
         state.particleCount = next;
         syncControlsFromState();
+      }
+
+      document.getElementById('slParticles').oninput = (e) => {
+        setParticleCount(parseInt(e.target.value, 10));
+      };
+
+      document.querySelectorAll('[data-pc-count]').forEach((btn) => {
+        btn.onclick = () => setParticleCount(parseInt(btn.dataset.pcCount, 10));
+      });
+
+      function isLikelyMobileDevice() {
+        return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+          (window.matchMedia && window.matchMedia('(pointer: coarse)').matches && Math.min(window.innerWidth, window.innerHeight) < 900);
+      }
+
+      function applyPcMode(enabled) {
+        state.pcModeEnabled = enabled;
+        if (!enabled) {
+          if (state.particleCount > MAX_PARTICLES) state.particleCount = MAX_PARTICLES;
+          if (state.worldScale > MAX_WORLD_SCALE_STANDARD) state.worldScale = MAX_WORLD_SCALE_STANDARD;
+          if (state.cameraZoom < 0.5) state.cameraZoom = 0.5;
+          shrinkCapacityIfIdle();
+        }
+        resizeCanvas();
+        syncControlsFromState();
+        updateCamResetBtn();
+      }
+
+      document.getElementById('chkPcMode').onchange = (e) => {
+        if (e.target.checked) {
+          e.target.checked = false;
+          document.getElementById('mobileDetectedNotice').style.display = isLikelyMobileDevice() ? 'block' : 'none';
+          document.getElementById('pcModeWarningModal').classList.add('open');
+        } else {
+          applyPcMode(false);
+        }
+      };
+      document.getElementById('btnClosePcModal').onclick = () => document.getElementById('pcModeWarningModal').classList.remove('open');
+      document.getElementById('btnCancelPcMode').onclick = () => document.getElementById('pcModeWarningModal').classList.remove('open');
+      document.getElementById('btnConfirmPcMode').onclick = () => {
+        document.getElementById('pcModeWarningModal').classList.remove('open');
+        applyPcMode(true);
       };
       document.getElementById('slSpecies').oninput = (e) => {
         const next = parseInt(e.target.value, 10);
@@ -2647,7 +2997,8 @@
       document.getElementById('slCrowdStrength').oninput = (e) => { state.crowdStrength = parseFloat(e.target.value); syncControlsFromState(); };
       document.getElementById('slCrowdRadius').oninput = (e) => { state.crowdRadiusFactor = parseFloat(e.target.value); syncControlsFromState(); };
       document.getElementById('slWorldScale').oninput = (e) => {
-        state.worldScale = Math.round(parseFloat(e.target.value) * 10) / 10;
+        const maxScale = maxAllowedWorldScale();
+        state.worldScale = Math.min(maxScale, Math.max(0.5, Math.round(parseFloat(e.target.value) * 10) / 10));
         resizeCanvas();
         syncControlsFromState();
       };
@@ -2789,8 +3140,26 @@
       }
 
       function syncControlsFromState() {
-        document.getElementById('valParticles').textContent = state.particleCount;
-        document.getElementById('slParticles').value = state.particleCount;
+        rebuildFastPalette32();
+        const maxP = maxAllowedParticles();
+        const slP = document.getElementById('slParticles');
+        slP.max = String(maxP);
+        slP.step = state.pcModeEnabled ? '500' : '50';
+        document.getElementById('valParticles').textContent = state.particleCount.toLocaleString();
+        slP.value = state.particleCount;
+        document.getElementById('pcCountChips').style.display = state.pcModeEnabled ? 'flex' : 'none';
+        document.querySelectorAll('[data-pc-count]').forEach((b) => {
+          b.className = 'pill-btn' + (parseInt(b.dataset.pcCount, 10) === state.particleCount ? ' active-amber' : '');
+        });
+        document.getElementById('chkPcMode').checked = state.pcModeEnabled;
+        document.getElementById('pcModeTitle').style.color = state.pcModeEnabled ? 'var(--amber)' : 'var(--text-primary)';
+        document.getElementById('pcModeSub').textContent = state.pcModeEnabled
+          ? 'Active: up to 250,000 particles & 10× area. May lag on mobile.'
+          : 'Warning: built for desktop/PC hardware';
+        document.getElementById('pcModeCard').style.borderColor = state.pcModeEnabled ? 'rgba(251, 191, 36, 0.55)' : 'var(--outline)';
+        document.getElementById('pcModeCard').style.background = state.pcModeEnabled ? 'rgba(251, 191, 36, 0.12)' : 'var(--void)';
+        syncRandomizerLimitsUI();
+
         document.getElementById('valSpecies').textContent = state.speciesCount;
         document.getElementById('slSpecies').value = state.speciesCount;
         document.getElementById('valRMax').textContent = `${Math.round(state.rMax)} u`;
@@ -2821,8 +3190,10 @@
         document.getElementById('chkSymmetry').checked = state.symmetricMatrix;
         document.getElementById('symmetrySubtitle').textContent = state.symmetricMatrix
           ? 'Mutual forces & radii' : 'Asymmetric forces & radii per direction';
+        const slWS = document.getElementById('slWorldScale');
+        slWS.max = String(maxAllowedWorldScale());
         document.getElementById('valWorldScale').textContent = `${state.worldScale.toFixed(1)}x`;
-        document.getElementById('slWorldScale').value = state.worldScale;
+        slWS.value = state.worldScale;
         document.getElementById('btnWrapMode').className = 'pill-btn' + (state.boundaryMode === 'WRAP' ? ' active-cyan' : '');
         document.getElementById('btnBounceMode').className = 'pill-btn' + (state.boundaryMode === 'BOUNCE' ? ' active-cyan' : '');
 
@@ -2875,7 +3246,8 @@
         const safeRMax = Math.min(220, Math.max(45, p.rMax || 115));
         const rawRMin = p.rMin != null ? p.rMin : safeRMax * (p.beta || 0.3);
         const safeRMin = Math.min(Math.max(10, safeRMax * 0.85), Math.max(5, rawRMin));
-        const safeScale = Math.min(3.0, Math.max(0.5, p.worldScale || 1.0));
+        const maxPresetScale = state.pcModeEnabled ? MAX_WORLD_SCALE_PC : MAX_WORLD_SCALE_STANDARD;
+        const safeScale = Math.min(maxPresetScale, Math.max(0.5, p.worldScale || 1.0));
         state.speciesCount = p.speciesCount;
         state.particleCount = p.particleCount;
         state.rMax = safeRMax;
@@ -3084,9 +3456,10 @@
             frameCount = 0;
           }
         }
+        const formattedCount = state.particleCount.toLocaleString();
         telemetryText.textContent = state.isPlaying
-          ? `${currentFps} FPS • ${state.particleCount}`
-          : `PAUSED • ${state.particleCount}`;
+          ? `${currentFps} FPS • ${formattedCount}`
+          : `PAUSED • ${formattedCount}`;
         render();
         requestAnimationFrame(loop);
       }

@@ -336,5 +336,87 @@ class ParticleEngineTest {
         assertEquals(1, snap.speciesCount)
         assertEquals(120, snap.speciesCounts[0])
     }
+
+    @Test
+    fun `randomMatrix respects custom minVal and maxVal bounds`() {
+        val positiveOnly = ParticlePresets.randomMatrix(
+            speciesCount = 6,
+            symmetric = false,
+            random = Random(42),
+            minVal = 0.25f,
+            maxVal = 0.65f,
+        )
+        assertEquals(36, positiveOnly.size)
+        positiveOnly.forEach { value ->
+            assertTrue("Expected $value in [0.25, 0.65]", value in 0.249f..0.651f)
+        }
+
+        val negativeOnly = ParticlePresets.randomMatrix(
+            speciesCount = 5,
+            symmetric = true,
+            random = Random(99),
+            minVal = -0.80f,
+            maxVal = -0.20f,
+        )
+        assertEquals(25, negativeOnly.size)
+        negativeOnly.forEach { value ->
+            assertTrue("Expected $value in [-0.80, -0.20]", value in -0.801f..-0.199f)
+        }
+        // Symmetry check
+        for (i in 0 until 5) {
+            for (j in 0 until 5) {
+                assertEquals(negativeOnly[i * 5 + j], negativeOnly[j * 5 + i], 0.0001f)
+            }
+        }
+    }
+
+    @Test
+    fun `pc mode scales engine beyond 4000 particles and large world area then shrinks cleanly`() {
+        val engine = ParticleEngine(Random(2026))
+        val pcConfig = SimulationConfig(
+            particleCount = 15_000,
+            speciesCount = 6,
+            rMax = 110f,
+            rMin = 30f,
+            worldScale = 6.0f,
+            pcModeEnabled = true,
+            boundaryMode = BoundaryMode.WRAP,
+        )
+        engine.setWorldBounds(6000f, 6000f)
+        engine.updateConfig(pcConfig)
+        engine.setMatrix(List(36) { 0.35f }, 6)
+        engine.respawnParticles()
+
+        repeat(3) {
+            engine.step(0.016f)
+        }
+
+        val pcSnapshot = RenderSnapshot(15_000, ParticleEngine.MAX_SPECIES)
+        engine.copyLatestSnapshot(pcSnapshot)
+        assertEquals(15_000, pcSnapshot.totalParticles)
+        assertTrue(pcSnapshot.capacity >= 15_000)
+
+        for (i in 0 until 200) {
+            val idx = i * 75
+            val (x, y) = engine.getParticlePosition(idx)
+            assertTrue("Particle $idx x=$x should be finite and in [0, 6000]", x.isFinite() && x in 0f..6000f)
+            assertTrue("Particle $idx y=$y should be finite and in [0, 6000]", y.isFinite() && y in 0f..6000f)
+        }
+
+        // Disabling PC mode should clamp particle count and shrink capacity back cleanly
+        val standardConfig = pcConfig.copy(
+            particleCount = 1_200,
+            worldScale = 2.0f,
+            pcModeEnabled = false,
+        )
+        engine.setWorldBounds(2000f, 2000f)
+        engine.updateConfig(standardConfig)
+        engine.step(0.016f)
+
+        val stdSnapshot = RenderSnapshot(ParticleEngine.MAX_PARTICLES, ParticleEngine.MAX_SPECIES)
+        engine.copyLatestSnapshot(stdSnapshot)
+        assertEquals(1_200, stdSnapshot.totalParticles)
+        assertEquals(ParticleEngine.MAX_PARTICLES, stdSnapshot.capacity)
+    }
 }
 

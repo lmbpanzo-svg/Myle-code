@@ -117,7 +117,12 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun applyWorldBounds(worldScale: Float) {
-        val safeScale = worldScale.coerceIn(0.5f, 3.0f)
+        val maxScale = if (_uiState.value.config.pcModeEnabled) {
+            ParticleEngine.MAX_WORLD_SCALE_PC
+        } else {
+            ParticleEngine.MAX_WORLD_SCALE_STANDARD
+        }
+        val safeScale = worldScale.coerceIn(0.5f, maxScale)
         val w = viewportWidthPx.coerceAtLeast(1f)
         val h = viewportHeightPx.coerceAtLeast(1f)
         val minWorld = 1000f * safeScale
@@ -166,16 +171,27 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun toggleBrushSettings() {
-        _uiState.update { it.copy(brushSettingsOpen = !it.brushSettingsOpen) }
+        _uiState.update { state ->
+            val nextOpen = !state.brushSettingsOpen
+            val nextTool = if (!nextOpen) TouchTool.PAN_ZOOM else state.activeTool
+            if (!nextOpen) engine.touchTool = TouchTool.PAN_ZOOM
+            state.copy(brushSettingsOpen = nextOpen, activeTool = nextTool)
+        }
     }
 
     fun closeBrushSettings() {
-        _uiState.update { it.copy(brushSettingsOpen = false) }
+        engine.touchTool = TouchTool.PAN_ZOOM
+        _uiState.update { it.copy(brushSettingsOpen = false, activeTool = TouchTool.PAN_ZOOM) }
     }
 
     fun setBrushRadius(radius: Float) {
         val safe = radius.coerceIn(30f, 360f)
-        val safeScale = _uiState.value.config.worldScale.coerceIn(0.5f, 3.0f)
+        val maxScale = if (_uiState.value.config.pcModeEnabled) {
+            ParticleEngine.MAX_WORLD_SCALE_PC
+        } else {
+            ParticleEngine.MAX_WORLD_SCALE_STANDARD
+        }
+        val safeScale = _uiState.value.config.worldScale.coerceIn(0.5f, maxScale)
         engine.touchRadius = safe * safeScale
         updateConfig { it.copy(brushRadius = safe) }
     }
@@ -202,9 +218,10 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun updateCamera(zoom: Float, panX: Float, panY: Float) {
+        val minZoom = if (_uiState.value.config.pcModeEnabled) 0.15f else 0.5f
         _uiState.update {
             it.copy(
-                cameraZoom = zoom.coerceIn(0.5f, 4.5f),
+                cameraZoom = zoom.coerceIn(minZoom, 6.0f),
                 cameraPanX = panX,
                 cameraPanY = panY,
             )
@@ -221,9 +238,14 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun applyPreset(preset: MatrixPreset) {
+        val maxScale = if (_uiState.value.config.pcModeEnabled) {
+            ParticleEngine.MAX_WORLD_SCALE_PC
+        } else {
+            ParticleEngine.MAX_WORLD_SCALE_STANDARD
+        }
         val safeRMax = preset.rMax.coerceIn(45f, 220f)
         val safeRMin = preset.rMin.coerceIn(5f, (safeRMax * 0.85f).coerceAtLeast(10f))
-        val safeScale = preset.worldScale.coerceIn(0.5f, 3.0f)
+        val safeScale = preset.worldScale.coerceIn(0.5f, maxScale)
         val curSpawnSp = _uiState.value.config.spawnSpeciesIndex
         val newConfig = _uiState.value.config.copy(
             speciesCount = preset.speciesCount,
@@ -337,10 +359,45 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun randomizeMatrix() {
-        val cfg = _uiState.value.config
-        val newMatrix = ParticlePresets.randomMatrix(cfg.speciesCount, cfg.symmetricMatrix)
+        val state = _uiState.value
+        val cfg = state.config
+        val newMatrix = ParticlePresets.randomMatrix(
+            speciesCount = cfg.speciesCount,
+            symmetric = cfg.symmetricMatrix,
+            minVal = cfg.randomForceMin,
+            maxVal = cfg.randomForceMax,
+        )
         engine.setMatrix(newMatrix, cfg.speciesCount)
-        _uiState.update { it.copy(matrix = newMatrix, activePresetId = null) }
+        if (cfg.randomizeRadiiWithRules) {
+            val nextMax = ParticlePresets.randomRadiusMatrix(
+                speciesCount = cfg.speciesCount,
+                minVal = cfg.randomRMaxMin,
+                maxVal = cfg.randomRMaxMax,
+                symmetric = cfg.symmetricMatrix,
+            )
+            val rawMin = ParticlePresets.randomRadiusMatrix(
+                speciesCount = cfg.speciesCount,
+                minVal = cfg.randomRMinMin,
+                maxVal = cfg.randomRMinMax,
+                symmetric = cfg.symmetricMatrix,
+            )
+            val nextMin = rawMin.mapIndexed { idx, minVal ->
+                val maxVal = nextMax.getOrElse(idx) { cfg.rMax }
+                minVal.coerceAtMost((maxVal * 0.85f).coerceAtLeast(10f))
+            }
+            engine.setMaxRadiusMatrix(nextMax, cfg.speciesCount)
+            engine.setMinRadiusMatrix(nextMin, cfg.speciesCount)
+            _uiState.update {
+                it.copy(
+                    matrix = newMatrix,
+                    maxRadiusMatrix = nextMax,
+                    minRadiusMatrix = nextMin,
+                    activePresetId = null,
+                )
+            }
+        } else {
+            _uiState.update { it.copy(matrix = newMatrix, activePresetId = null) }
+        }
     }
 
     fun randomizeActiveMatrix() {
@@ -351,8 +408,8 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
             MatrixEditMode.MAX_RADIUS -> {
                 val nextMax = ParticlePresets.randomRadiusMatrix(
                     speciesCount = cfg.speciesCount,
-                    minVal = 55f,
-                    maxVal = 210f,
+                    minVal = cfg.randomRMaxMin,
+                    maxVal = cfg.randomRMaxMax,
                     symmetric = cfg.symmetricMatrix,
                 )
                 val nextMin = state.minRadiusMatrix.mapIndexed { idx, minVal ->
@@ -368,8 +425,8 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
             MatrixEditMode.MIN_RADIUS -> {
                 val rawMin = ParticlePresets.randomRadiusMatrix(
                     speciesCount = cfg.speciesCount,
-                    minVal = 10f,
-                    maxVal = 85f,
+                    minVal = cfg.randomRMinMin,
+                    maxVal = cfg.randomRMinMax,
                     symmetric = cfg.symmetricMatrix,
                 )
                 val nextMin = rawMin.mapIndexed { idx, minVal ->
@@ -379,6 +436,42 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
                 engine.setMinRadiusMatrix(nextMin, cfg.speciesCount)
                 _uiState.update { it.copy(minRadiusMatrix = nextMin, activePresetId = null) }
             }
+        }
+    }
+
+    fun setRandomForceRange(minVal: Float, maxVal: Float) {
+        val lo = ((minVal * 20f).roundToInt() / 20f).coerceIn(-1f, 1f)
+        val hi = ((maxVal * 20f).roundToInt() / 20f).coerceIn(lo, 1f)
+        updateConfig { it.copy(randomForceMin = lo, randomForceMax = hi) }
+    }
+
+    fun setRandomRMaxRange(minVal: Float, maxVal: Float) {
+        val lo = minVal.roundToInt().toFloat().coerceIn(30f, 240f)
+        val hi = maxVal.roundToInt().toFloat().coerceIn(lo, 240f)
+        updateConfig { it.copy(randomRMaxMin = lo, randomRMaxMax = hi) }
+    }
+
+    fun setRandomRMinRange(minVal: Float, maxVal: Float) {
+        val lo = minVal.roundToInt().toFloat().coerceIn(5f, 180f)
+        val hi = maxVal.roundToInt().toFloat().coerceIn(lo, 180f)
+        updateConfig { it.copy(randomRMinMin = lo, randomRMinMax = hi) }
+    }
+
+    fun toggleRandomizeRadiiWithRules() {
+        updateConfig { it.copy(randomizeRadiiWithRules = !it.randomizeRadiiWithRules) }
+    }
+
+    fun resetRandomizerLimits() {
+        updateConfig {
+            it.copy(
+                randomForceMin = -1.0f,
+                randomForceMax = 1.0f,
+                randomRMaxMin = 55f,
+                randomRMaxMax = 210f,
+                randomRMinMin = 10f,
+                randomRMinMax = 85f,
+                randomizeRadiiWithRules = false,
+            )
         }
     }
 
@@ -568,8 +661,41 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setParticleCount(count: Int) {
-        val clamped = (count / 50 * 50).coerceIn(100, ParticleEngine.MAX_PARTICLES)
-        updateConfig { it.copy(particleCount = clamped) }
+        val pc = _uiState.value.config.pcModeEnabled
+        val maxParticles = if (pc) ParticleEngine.PC_MAX_PARTICLES else ParticleEngine.MAX_PARTICLES
+        val snapped = when {
+            count > 50_000 -> (count / 2500) * 2500
+            count > 4_000 -> (count / 500) * 500
+            else -> (count / 50) * 50
+        }.coerceIn(100, maxParticles)
+        updateConfig { it.copy(particleCount = snapped) }
+    }
+
+    fun setPcModeEnabled(enabled: Boolean) {
+        val state = _uiState.value
+        val nextCount = if (enabled) {
+            state.config.particleCount
+        } else {
+            state.config.particleCount.coerceAtMost(ParticleEngine.MAX_PARTICLES)
+        }
+        val nextScale = if (enabled) {
+            state.config.worldScale
+        } else {
+            state.config.worldScale.coerceAtMost(ParticleEngine.MAX_WORLD_SCALE_STANDARD)
+        }
+        val nextConfig = state.config.copy(
+            pcModeEnabled = enabled,
+            particleCount = nextCount,
+            worldScale = nextScale,
+        )
+        engine.updateConfig(nextConfig)
+        applyWorldBounds(nextScale)
+        _uiState.update {
+            it.copy(
+                config = nextConfig,
+                cameraZoom = if (enabled) it.cameraZoom else it.cameraZoom.coerceAtLeast(0.5f),
+            )
+        }
     }
 
     fun setRMax(rMax: Float) {
@@ -685,7 +811,12 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setWorldScale(scale: Float) {
-        val clamped = ((scale * 10f).roundToInt() / 10f).coerceIn(0.5f, 3.0f)
+        val maxScale = if (_uiState.value.config.pcModeEnabled) {
+            ParticleEngine.MAX_WORLD_SCALE_PC
+        } else {
+            ParticleEngine.MAX_WORLD_SCALE_STANDARD
+        }
+        val clamped = ((scale * 10f).roundToInt() / 10f).coerceIn(0.5f, maxScale)
         updateConfig { it.copy(worldScale = clamped) }
         applyWorldBounds(clamped)
     }

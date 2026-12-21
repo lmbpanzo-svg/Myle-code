@@ -177,7 +177,12 @@ fun ParticleCanvas(
     fun screenToWorld(screenOffset: Offset): Offset {
         val w = canvasSize.width.toFloat().coerceAtLeast(1f)
         val h = canvasSize.height.toFloat().coerceAtLeast(1f)
-        val safeScale = latestConfig.worldScale.coerceIn(0.5f, 3.0f)
+        val maxScale = if (latestConfig.pcModeEnabled) {
+            ParticleEngine.MAX_WORLD_SCALE_PC
+        } else {
+            ParticleEngine.MAX_WORLD_SCALE_STANDARD
+        }
+        val safeScale = latestConfig.worldScale.coerceIn(0.5f, maxScale)
         val worldW = if (w >= h) {
             1000f * safeScale * (w / h).coerceIn(1f, 3.2f)
         } else {
@@ -229,7 +234,8 @@ fun ParticleCanvas(
                             val zoomChange = event.calculateZoom()
                             val panChange = event.calculatePan()
                             if (zoomChange != 1f || panChange != Offset.Zero) {
-                                val nextZoom = (latestZoom * zoomChange).coerceIn(0.5f, 4.5f)
+                                val minZoom = if (latestConfig.pcModeEnabled) 0.15f else 0.5f
+                                val nextZoom = (latestZoom * zoomChange).coerceIn(minZoom, 6.0f)
                                 onCameraChanged(
                                     nextZoom,
                                     latestPanX + panChange.x,
@@ -290,10 +296,12 @@ fun ParticleCanvas(
             glowPaints[s].strokeWidth = strokeGlow
         }
 
+        val highCountMode = uiSnapshot.totalParticles > 12_000
+
         val native = drawContext.canvas.nativeCanvas
 
-        // Optional motion trails offscreen buffer
-        if (latestConfig.trailsEnabled) {
+        // Optional motion trails offscreen buffer (skipped in >12k high-count PC mode for framerate)
+        if (latestConfig.trailsEnabled && !highCountMode) {
             val trailCanvas = trailHolder.ensure(canvasW.roundToInt(), canvasH.roundToInt())
             val bmp = trailHolder.bitmap
             if (trailCanvas != null && bmp != null) {
@@ -360,7 +368,7 @@ fun ParticleCanvas(
             )
         }
 
-        if (latestConfig.glowEnabled) {
+        if (latestConfig.glowEnabled && !highCountMode) {
             for (s in 0 until sCount) {
                 val count = uiSnapshot.speciesCounts[s]
                 if (count > 0) {
@@ -369,10 +377,25 @@ fun ParticleCanvas(
             }
         }
 
-        for (s in 0 until sCount) {
-            val count = uiSnapshot.speciesCounts[s]
-            if (count > 0) {
-                native.drawPoints(uiSnapshot.speciesPoints[s], 0, count * 2, corePaints[s])
+        val prevStroke = corePaints[0].strokeWidth
+        if (highCountMode) {
+            val crispStroke = (radiusWorld * 1.4f).coerceIn(1.0f, 3.5f)
+            for (s in 0 until sCount) {
+                corePaints[s].strokeWidth = crispStroke
+                val count = uiSnapshot.speciesCounts[s]
+                if (count > 0) {
+                    native.drawPoints(uiSnapshot.speciesPoints[s], 0, count * 2, corePaints[s])
+                }
+            }
+            for (s in 0 until sCount) {
+                corePaints[s].strokeWidth = prevStroke
+            }
+        } else {
+            for (s in 0 until sCount) {
+                val count = uiSnapshot.speciesCounts[s]
+                if (count > 0) {
+                    native.drawPoints(uiSnapshot.speciesPoints[s], 0, count * 2, corePaints[s])
+                }
             }
         }
 
