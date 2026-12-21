@@ -98,6 +98,7 @@ fun ParticleCanvas(
     cameraZoom: Float,
     cameraPanX: Float,
     cameraPanY: Float,
+    showBrushPreview: Boolean = false,
     onWorldSizeChanged: (Float, Float) -> Unit,
     onTouchPointer: (active: Boolean, worldX: Float, worldY: Float) -> Unit,
     onSpawnAt: (worldX: Float, worldY: Float) -> Unit,
@@ -377,28 +378,36 @@ fun ParticleCanvas(
 
         native.restore()
 
-        // Touch force field / spawn indicator ring
-        touchScreenPos?.let { pos ->
+        // Touch force field / spawn indicator ring (live during touch or brush editing preview)
+        val previewPos = touchScreenPos ?: if (showBrushPreview && activeTool != TouchTool.PAN_ZOOM) {
+            Offset(cx, cy)
+        } else null
+        previewPos?.let { pos ->
+            val selectedSpawn = latestConfig.spawnSpeciesIndex
+                .takeIf { it in 0 until latestConfig.speciesCount }
             val ringColor = when (activeTool) {
                 TouchTool.ATTRACT -> LabCyan
                 TouchTool.REPEL -> LabCoral
                 TouchTool.VORTEX -> LabAmber
-                TouchTool.SPAWN -> LabEmerald
+                TouchTool.SPAWN -> selectedSpawn?.let {
+                    speciesColors.getOrElse(it) { SpeciesPalette[it % SpeciesPalette.size] }
+                } ?: LabEmerald
                 TouchTool.PAN_ZOOM -> Color.Transparent
             }
             if (ringColor != Color.Transparent) {
-                val radiusPx = if (activeTool == TouchTool.SPAWN) {
-                    (28f * latestConfig.worldScale * baseScale * cameraZoom).coerceAtLeast(22.dp.toPx())
+                val worldRadius = if (activeTool == TouchTool.SPAWN) {
+                    (latestConfig.brushRadius.coerceIn(30f, 360f) * 0.35f) * latestConfig.worldScale
                 } else {
-                    engine.touchRadius * baseScale * cameraZoom
+                    engine.touchRadius
                 }
+                val radiusPx = (worldRadius * baseScale * cameraZoom).coerceAtLeast(10.dp.toPx())
                 drawCircle(
-                    color = ringColor.copy(alpha = 0.12f),
+                    color = ringColor.copy(alpha = if (touchScreenPos != null) 0.12f else 0.08f),
                     radius = radiusPx,
                     center = pos,
                 )
                 drawCircle(
-                    color = ringColor.copy(alpha = 0.72f),
+                    color = ringColor.copy(alpha = if (touchScreenPos != null) 0.78f else 0.60f),
                     radius = radiusPx,
                     center = pos,
                     style = Stroke(width = 2.dp.toPx()),

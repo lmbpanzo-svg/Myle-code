@@ -132,7 +132,7 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
             normalizedW = minWorld
             normalizedH = minWorld * aspect
         }
-        engine.touchRadius = 170f * safeScale
+        engine.touchRadius = _uiState.value.config.brushRadius.coerceIn(30f, 360f) * safeScale
         engine.setWorldBounds(normalizedW, normalizedH)
     }
 
@@ -157,7 +157,33 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
 
     fun selectTouchTool(tool: TouchTool) {
         engine.touchTool = tool
-        _uiState.update { it.copy(activeTool = tool) }
+        _uiState.update {
+            it.copy(
+                activeTool = tool,
+                brushSettingsOpen = if (tool == TouchTool.PAN_ZOOM) false else it.brushSettingsOpen,
+            )
+        }
+    }
+
+    fun toggleBrushSettings() {
+        _uiState.update { it.copy(brushSettingsOpen = !it.brushSettingsOpen) }
+    }
+
+    fun closeBrushSettings() {
+        _uiState.update { it.copy(brushSettingsOpen = false) }
+    }
+
+    fun setBrushRadius(radius: Float) {
+        val safe = radius.coerceIn(30f, 360f)
+        val safeScale = _uiState.value.config.worldScale.coerceIn(0.5f, 3.0f)
+        engine.touchRadius = safe * safeScale
+        updateConfig { it.copy(brushRadius = safe) }
+    }
+
+    fun setSpawnSpeciesIndex(speciesIndex: Int) {
+        val sCount = _uiState.value.config.speciesCount.coerceIn(1, ParticleEngine.MAX_SPECIES)
+        val clamped = if (speciesIndex in 0 until sCount) speciesIndex else -1
+        updateConfig { it.copy(spawnSpeciesIndex = clamped) }
     }
 
     fun updateTouchPointer(active: Boolean, worldX: Float = 0f, worldY: Float = 0f) {
@@ -198,6 +224,7 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
         val safeRMax = preset.rMax.coerceIn(45f, 220f)
         val safeRMin = preset.rMin.coerceIn(5f, (safeRMax * 0.85f).coerceAtLeast(10f))
         val safeScale = preset.worldScale.coerceIn(0.5f, 3.0f)
+        val curSpawnSp = _uiState.value.config.spawnSpeciesIndex
         val newConfig = _uiState.value.config.copy(
             speciesCount = preset.speciesCount,
             particleCount = preset.particleCount,
@@ -210,6 +237,7 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
             boundaryMode = preset.boundaryMode,
             symmetricMatrix = preset.symmetric,
             worldScale = safeScale,
+            spawnSpeciesIndex = if (curSpawnSp in 0 until preset.speciesCount) curSpawnSp else -1,
         )
         val expectedLen = preset.speciesCount * preset.speciesCount
         val maxMat = preset.maxRadiusMatrix?.takeIf { it.size == expectedLen }
@@ -520,7 +548,8 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
             defaultValue = state.config.rMin,
             symmetric = state.config.symmetricMatrix,
         )
-        val nextConfig = state.config.copy(speciesCount = clamped)
+        val nextSpawnSp = if (state.config.spawnSpeciesIndex in 0 until clamped) state.config.spawnSpeciesIndex else -1
+        val nextConfig = state.config.copy(speciesCount = clamped, spawnSpeciesIndex = nextSpawnSp)
         engine.setMatrix(resizedForce, clamped)
         engine.setMaxRadiusMatrix(resizedMax, clamped)
         engine.setMinRadiusMatrix(resizedMin, clamped)

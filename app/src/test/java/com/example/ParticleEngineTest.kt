@@ -163,6 +163,7 @@ class ParticleEngineTest {
             speciesCount = 5,
             boundaryMode = BoundaryMode.BOUNCE,
             worldScale = 1.5f,
+            brushRadius = 80f,
         )
         engine.setWorldBounds(1500f, 1500f)
         engine.updateConfig(cfg)
@@ -171,15 +172,57 @@ class ParticleEngineTest {
         val updatedCount = engine.spawnParticlesAt(worldX = 750f, worldY = 900f, burstCount = 12)
         assertEquals(62, updatedCount)
 
+        val expectedMaxDist = (cfg.brushRadius * 0.35f) * cfg.worldScale + 0.5f
         for (i in 50 until 62) {
             val (x, y) = engine.getParticlePosition(i)
             val dist = hypot((x - 750f).toDouble(), (y - 900f).toDouble())
-            assertTrue("Spawned particle $i too far from tap ($dist)", dist <= 45.0)
+            assertTrue("Spawned particle $i too far from tap ($dist > $expectedMaxDist)", dist <= expectedMaxDist)
         }
 
         engine.updateConfig(cfg.copy(particleCount = ParticleEngine.MAX_PARTICLES - 3))
         val cappedCount = engine.spawnParticlesAt(worldX = 500f, worldY = 500f, burstCount = 10)
         assertEquals(ParticleEngine.MAX_PARTICLES, cappedCount)
+    }
+
+    @Test
+    fun `spawnParticlesAt respects fixed spawnSpeciesIndex and larger brushRadius`() {
+        val engine = ParticleEngine(Random(101))
+        val cfg = SimulationConfig(
+            particleCount = 10,
+            speciesCount = 4,
+            boundaryMode = BoundaryMode.BOUNCE,
+            worldScale = 1.0f,
+            brushRadius = 300f,
+            spawnSpeciesIndex = 2,
+        )
+        engine.setWorldBounds(1000f, 1000f)
+        engine.updateConfig(cfg)
+        engine.respawnParticles()
+
+        val beforeSnap = RenderSnapshot(ParticleEngine.MAX_PARTICLES, ParticleEngine.MAX_SPECIES)
+        engine.copyLatestSnapshot(beforeSnap)
+        val beforeCounts = IntArray(4) { beforeSnap.speciesCounts[it] }
+
+        val count = engine.spawnParticlesAt(worldX = 500f, worldY = 500f, burstCount = 24)
+        assertEquals(34, count)
+
+        val snap = RenderSnapshot(ParticleEngine.MAX_PARTICLES, ParticleEngine.MAX_SPECIES)
+        engine.step(0.0f)
+        engine.copyLatestSnapshot(snap)
+        assertEquals(beforeCounts[2] + 24, snap.speciesCounts[2])
+        assertEquals(beforeCounts[0], snap.speciesCounts[0])
+        assertEquals(beforeCounts[1], snap.speciesCounts[1])
+        assertEquals(beforeCounts[3], snap.speciesCounts[3])
+
+        val expectedMaxDist = (cfg.brushRadius * 0.35f) * cfg.worldScale + 0.5f
+        var sawWideScatter = false
+        for (i in 10 until 34) {
+            val (x, y) = engine.getParticlePosition(i)
+            val dist = hypot((x - 500f).toDouble(), (y - 500f).toDouble())
+            assertTrue("Spawned particle $i out of brush scatter ($dist > $expectedMaxDist)", dist <= expectedMaxDist)
+            if (dist > 45.0) sawWideScatter = true
+        }
+        assertTrue("Expected wide brushRadius scatter to place particles beyond 45u", sawWideScatter)
     }
 
     @Test

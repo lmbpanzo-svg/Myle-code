@@ -60,6 +60,8 @@ data class SimulationConfig(
     val crowdStrength: Float = 1.6f,
     val crowdRadiusFactor: Float = 0.65f,
     val worldScale: Float = 1.0f,
+    val brushRadius: Float = 170f,
+    val spawnSpeciesIndex: Int = -1,
 )
 
 @Immutable
@@ -98,6 +100,7 @@ data class ParticleLifeUiState(
     val isPlaying: Boolean = true,
     val activeTool: TouchTool = TouchTool.ATTRACT,
     val activeSheet: ActiveSheet = ActiveSheet.NONE,
+    val brushSettingsOpen: Boolean = false,
     val selectedCellRow: Int = 0,
     val selectedCellCol: Int = 1,
     val showHud: Boolean = true,

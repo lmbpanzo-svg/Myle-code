@@ -211,14 +211,21 @@ class ParticleEngine(
         if (current >= MAX_PARTICLES) return current
         val toAdd = burstCount.coerceIn(1, MAX_PARTICLES - current)
         val sCount = config.speciesCount.coerceIn(1, MAX_SPECIES)
-        val scatter = 26f * config.worldScale.coerceIn(0.4f, 3.5f)
+        val safeBrush = config.brushRadius.coerceIn(30f, 360f)
+        val scatter = (safeBrush * 0.35f) * config.worldScale.coerceIn(0.4f, 3.5f)
+        val selectedSpecies = config.spawnSpeciesIndex.takeIf { it in 0 until sCount }
         val wrap = config.boundaryMode == BoundaryMode.WRAP
         val margin = config.particleRadius.coerceAtLeast(2f)
 
         for (k in 0 until toAdd) {
             val idx = current + k
-            val species = nextSpawnSpecies % sCount
-            nextSpawnSpecies = (nextSpawnSpecies + 1) % sCount
+            val species = if (selectedSpecies != null) {
+                selectedSpecies
+            } else {
+                val next = nextSpawnSpecies % sCount
+                nextSpawnSpecies = (nextSpawnSpecies + 1) % sCount
+                next
+            }
             types[idx] = species
 
             val angle = random.nextFloat() * (2f * PI.toFloat())

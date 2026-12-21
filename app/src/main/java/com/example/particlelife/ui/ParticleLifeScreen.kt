@@ -39,8 +39,10 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cyclone
 import androidx.compose.material.icons.rounded.GridOn
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -53,9 +55,12 @@ import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -89,6 +94,7 @@ import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.ObsidianVoid
 import com.example.ui.theme.SpeciesPalette
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun ParticleLifeApp(
@@ -122,6 +128,7 @@ fun ParticleLifeApp(
             cameraZoom = state.cameraZoom,
             cameraPanX = state.cameraPanX,
             cameraPanY = state.cameraPanY,
+            showBrushPreview = state.brushSettingsOpen && !sheetOpen,
             onWorldSizeChanged = viewModel::onWorldSizeChanged,
             onTouchPointer = viewModel::updateTouchPointer,
             onSpawnAt = { wx, wy -> viewModel.spawnParticlesAt(wx, wy, 10) },
@@ -279,6 +286,29 @@ fun ParticleLifeApp(
                         ActiveSheetContent(state = state, viewModel = viewModel)
                     }
                 }
+            }
+
+            // Floating Brush Editor Card (radius + color to add)
+            AnimatedVisibility(
+                visible = state.showHud && state.brushSettingsOpen && !sheetOpen,
+                enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(),
+            ) {
+                BrushEditorCard(
+                    state = state,
+                    compact = isCompactHeight,
+                    onRadiusChange = viewModel::setBrushRadius,
+                    onSelectSpawnSpecies = { idx ->
+                        viewModel.setSpawnSpeciesIndex(idx)
+                        if (state.activeTool != TouchTool.SPAWN) {
+                            viewModel.selectTouchTool(TouchTool.SPAWN)
+                        }
+                    },
+                    onClose = viewModel::closeBrushSettings,
+                    modifier = Modifier
+                        .widthIn(max = if (isLandscape) 480.dp else 560.dp)
+                        .fillMaxWidth(),
+                )
             }
 
             // Touch Tool Strip + Bottom Action Dock (hidden in Zen HUD-off mode)
@@ -468,6 +498,51 @@ private fun TouchToolStrip(
             testTag = "tool_pan",
         )
 
+        val selectedColor = state.config.spawnSpeciesIndex
+            .takeIf { it in 0 until state.config.speciesCount }
+            ?.let { state.speciesColors.getOrElse(it) { SpeciesPalette[it % SpeciesPalette.size] } }
+        val brushLabel = "${state.config.brushRadius.roundToInt()}u"
+        Row(
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clip(RoundedCornerShape(16.dp))
+                .background(
+                    if (state.brushSettingsOpen) LabEmerald.copy(alpha = 0.22f) else ObsidianSurface.copy(alpha = 0.84f),
+                )
+                .border(
+                    width = 1.dp,
+                    color = if (state.brushSettingsOpen) LabEmerald else ObsidianOutline,
+                    shape = RoundedCornerShape(16.dp),
+                )
+                .clickable(onClick = viewModel::toggleBrushSettings)
+                .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = if (compact) 6.dp else 8.dp)
+                .testTag("tool_brush_settings"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 5.dp),
+        ) {
+            if (selectedColor != null) {
+                Box(
+                    modifier = Modifier
+                        .size(11.dp)
+                        .clip(CircleShape)
+                        .background(selectedColor)
+                        .border(1.dp, Color.White.copy(alpha = 0.7f), CircleShape),
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Palette,
+                    contentDescription = "Edit brush radius and color",
+                    tint = if (state.brushSettingsOpen) LabEmerald else LabTextSecondary,
+                    modifier = Modifier.size(if (compact) 15.dp else 16.dp),
+                )
+            }
+            Text(
+                text = brushLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (state.brushSettingsOpen) LabEmerald else LabTextPrimary,
+            )
+        }
+
         if (state.cameraZoom != 1f || state.cameraPanX != 0f || state.cameraPanY != 0f) {
             TouchToolPill(
                 label = String.format(Locale.US, "%.1fx", state.cameraZoom),
@@ -478,6 +553,160 @@ private fun TouchToolStrip(
                 onClick = viewModel::resetCamera,
                 testTag = "reset_camera_button",
             )
+        }
+    }
+}
+
+@Composable
+private fun BrushEditorCard(
+    state: ParticleLifeUiState,
+    compact: Boolean,
+    onRadiusChange: (Float) -> Unit,
+    onSelectSpawnSpecies: (Int) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val activeAccent = when (state.activeTool) {
+        TouchTool.ATTRACT -> LabCyan
+        TouchTool.REPEL -> LabCoral
+        TouchTool.VORTEX -> LabAmber
+        TouchTool.SPAWN -> state.config.spawnSpeciesIndex
+            .takeIf { it in 0 until state.config.speciesCount }
+            ?.let { state.speciesColors.getOrElse(it) { SpeciesPalette[it % SpeciesPalette.size] } }
+            ?: LabEmerald
+        TouchTool.PAN_ZOOM -> LabCyan
+    }
+    val brushTitle = when (state.activeTool) {
+        TouchTool.ATTRACT -> "Attract Brush"
+        TouchTool.REPEL -> "Repel Brush"
+        TouchTool.VORTEX -> "Vortex Brush"
+        TouchTool.SPAWN -> "Add Brush"
+        TouchTool.PAN_ZOOM -> "Brush Settings"
+    }
+    val radiusLabel = if (state.activeTool == TouchTool.SPAWN) {
+        "${(state.config.brushRadius * 0.35f).roundToInt()} u spray (${state.config.brushRadius.roundToInt()} u)"
+    } else {
+        "${state.config.brushRadius.roundToInt()} u"
+    }
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(ObsidianSurface.copy(alpha = 0.94f))
+            .border(1.dp, ObsidianOutline, RoundedCornerShape(20.dp))
+            .padding(horizontal = 14.dp, vertical = if (compact) 8.dp else 10.dp)
+            .testTag("brush_editor_card"),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = brushTitle,
+                style = MaterialTheme.typography.titleSmall,
+                color = LabTextPrimary,
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = radiusLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = activeAccent,
+                )
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier.testTag("close_brush_editor"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.cd_close_sheet),
+                        tint = LabTextSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+
+        Slider(
+            value = state.config.brushRadius.coerceIn(30f, 360f),
+            onValueChange = onRadiusChange,
+            valueRange = 30f..360f,
+            colors = SliderDefaults.colors(
+                thumbColor = activeAccent,
+                activeTrackColor = activeAccent,
+                inactiveTrackColor = ObsidianOutline,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("slider_brush_radius"),
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Add Color:",
+                style = MaterialTheme.typography.labelSmall,
+                color = LabTextSecondary,
+            )
+            val mixSelected = state.config.spawnSpeciesIndex < 0
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (mixSelected) LabEmerald.copy(alpha = 0.22f) else ObsidianElevated)
+                    .border(
+                        width = 1.dp,
+                        color = if (mixSelected) LabEmerald else ObsidianOutline,
+                        shape = RoundedCornerShape(12.dp),
+                    )
+                    .clickable { onSelectSpawnSpecies(-1) }
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .testTag("brush_color_mix"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "Mix",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (mixSelected) LabEmerald else LabTextPrimary,
+                )
+            }
+
+            for (s in 0 until state.config.speciesCount) {
+                val c = state.speciesColors.getOrElse(s) { SpeciesPalette[s % SpeciesPalette.size] }
+                val selected = state.config.spawnSpeciesIndex == s
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) ObsidianVoid else Color.Transparent)
+                        .border(
+                            width = if (selected) 2.2.dp else 1.dp,
+                            color = if (selected) Color.White else ObsidianOutline,
+                            shape = CircleShape,
+                        )
+                        .clickable { onSelectSpawnSpecies(s) }
+                        .padding(4.dp)
+                        .testTag("brush_color_$s"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(c),
+                    )
+                }
+            }
         }
     }
 }
