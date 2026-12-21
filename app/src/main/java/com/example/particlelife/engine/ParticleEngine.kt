@@ -121,6 +121,7 @@ class ParticleEngine(
     @Volatile var touchWorldY: Float = 0f
     @Volatile var touchTool: TouchTool = TouchTool.ATTRACT
     @Volatile var touchRadius: Float = 170f
+    @Volatile var cameraZoom: Float = 1f
 
     // Synchronized render snapshot (copied in ~2 microseconds with zero allocation in standard mode)
     private val renderLock = Any()
@@ -253,15 +254,33 @@ class ParticleEngine(
     }
 
     @Synchronized
-    fun setWorldBounds(width: Float, height: Float) {
+    fun setWorldBounds(width: Float, height: Float, rescalePositions: Boolean = true) {
         val safeW = width.coerceAtLeast(200f)
         val safeH = height.coerceAtLeast(200f)
         if (abs(safeW - worldW) < 1f && abs(safeH - worldH) < 1f) return
-        val scaleX = safeW / worldW
-        val scaleY = safeH / worldH
-        for (i in 0 until particleCount) {
-            posX[i] = (posX[i] * scaleX).coerceIn(0f, safeW - 0.01f)
-            posY[i] = (posY[i] * scaleY).coerceIn(0f, safeH - 0.01f)
+        if (rescalePositions) {
+            val scaleX = safeW / worldW
+            val scaleY = safeH / worldH
+            for (i in 0 until particleCount) {
+                posX[i] = (posX[i] * scaleX).coerceIn(0f, safeW - 0.01f)
+                posY[i] = (posY[i] * scaleY).coerceIn(0f, safeH - 0.01f)
+            }
+        } else {
+            val offsetX = (safeW - worldW) * 0.5f
+            val offsetY = (safeH - worldH) * 0.5f
+            val wrap = config.boundaryMode == BoundaryMode.WRAP
+            val margin = config.particleRadius.coerceAtLeast(2f)
+            for (i in 0 until particleCount) {
+                val nx = posX[i] + offsetX
+                val ny = posY[i] + offsetY
+                if (wrap) {
+                    posX[i] = wrapCoord(nx, safeW)
+                    posY[i] = wrapCoord(ny, safeH)
+                } else {
+                    posX[i] = nx.coerceIn(margin, (safeW - margin).coerceAtLeast(margin))
+                    posY[i] = ny.coerceIn(margin, (safeH - margin).coerceAtLeast(margin))
+                }
+            }
         }
         worldW = safeW
         worldH = safeH
@@ -292,7 +311,7 @@ class ParticleEngine(
         ensureCapacity(current + toAdd)
         val sCount = config.speciesCount.coerceIn(1, MAX_SPECIES)
         val safeBrush = config.brushRadius.coerceIn(30f, 360f)
-        val scatter = (safeBrush * 0.35f) * config.worldScale.coerceIn(0.4f, MAX_WORLD_SCALE_PC)
+        val scatter = (safeBrush * 0.35f) * config.worldScale.coerceIn(0.4f, MAX_WORLD_SCALE_STANDARD)
         val selectedSpecies = config.spawnSpeciesIndex.takeIf { it in 0 until sCount }
         val wrap = config.boundaryMode == BoundaryMode.WRAP
         val margin = config.particleRadius.coerceAtLeast(2f)
@@ -470,6 +489,7 @@ class ParticleEngine(
         val tY: Float,
         val tTool: TouchTool,
         val tRadius: Float,
+        val tStrengthScale: Float,
         val subDt: Float,
         val crowdRepulsionEnabled: Boolean,
         val crowdThreshold: Int,
@@ -541,6 +561,7 @@ class ParticleEngine(
             tY = touchWorldY,
             tTool = touchTool,
             tRadius = touchRadius,
+            tStrengthScale = (config.worldScale / cameraZoom.coerceAtLeast(0.15f)).coerceIn(0.5f, MAX_WORLD_SCALE_PC),
             subDt = rawDt,
             crowdRepulsionEnabled = config.crowdRepulsionEnabled,
             crowdThreshold = config.crowdThreshold.coerceIn(3, 80),
@@ -576,6 +597,7 @@ class ParticleEngine(
         val tR = g.tRadius
         val tRSq = tR * tR
         val tTool = g.tTool
+        val tStrengthScale = g.tStrengthScale
 
         val crowdOn = g.crowdRepulsionEnabled
         val crowdRadius = g.crowdRadius
@@ -746,7 +768,7 @@ class ParticleEngine(
                 if (tdSq in 1f..tRSq) {
                     val td = sqrt(tdSq)
                     val falloff = 1f - (td / tR)
-                    val strength = 2400f * falloff
+                    val strength = 2400f * tStrengthScale * falloff
                     val ux = tdx / td
                     val uy = tdy / td
                     when (tTool) {

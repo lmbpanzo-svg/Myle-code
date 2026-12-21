@@ -235,7 +235,8 @@ fun ParticleCanvas(
                             val panChange = event.calculatePan()
                             if (zoomChange != 1f || panChange != Offset.Zero) {
                                 val minZoom = if (latestConfig.pcModeEnabled) 0.15f else 0.5f
-                                val nextZoom = (latestZoom * zoomChange).coerceIn(minZoom, 6.0f)
+                                val maxZoom = if (latestConfig.pcModeEnabled) 16.0f else 6.0f
+                                val nextZoom = (latestZoom * zoomChange).coerceIn(minZoom, maxZoom)
                                 onCameraChanged(
                                     nextZoom,
                                     latestPanX + panChange.x,
@@ -285,8 +286,8 @@ fun ParticleCanvas(
         val cx = canvasW * 0.5f
         val cy = canvasH * 0.5f
 
-        val effectiveRadius = latestConfig.particleRadius / sqrt(latestConfig.worldScale).coerceIn(0.75f, 1.55f)
-        val radiusWorld = effectiveRadius / baseScale.coerceAtLeast(0.1f)
+        val effectiveRadius = latestConfig.particleRadius / sqrt(latestConfig.worldScale).coerceIn(0.75f, 2.6f)
+        val radiusWorld = effectiveRadius / baseScale.coerceAtLeast(0.01f)
         val strokeCore = (radiusWorld * 2f).coerceAtLeast(1.5f)
         val strokeGlow = strokeCore * 2.8f
 
@@ -419,7 +420,8 @@ fun ParticleCanvas(
             }
             if (ringColor != Color.Transparent) {
                 val worldRadius = if (activeTool == TouchTool.SPAWN) {
-                    (latestConfig.brushRadius.coerceIn(30f, 360f) * 0.35f) * latestConfig.worldScale
+                    (latestConfig.brushRadius.coerceIn(30f, 360f) * 0.35f) *
+                        latestConfig.worldScale.coerceIn(0.4f, ParticleEngine.MAX_WORLD_SCALE_STANDARD)
                 } else {
                     engine.touchRadius
                 }

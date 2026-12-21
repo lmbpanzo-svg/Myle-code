@@ -418,5 +418,35 @@ class ParticleEngineTest {
         assertEquals(1_200, stdSnapshot.totalParticles)
         assertEquals(ParticleEngine.MAX_PARTICLES, stdSnapshot.capacity)
     }
+
+    @Test
+    fun `setWorldBounds with rescalePositions false keeps cluster spacing intact at 10x area`() {
+        val engine = ParticleEngine(Random(55))
+        val cfg = SimulationConfig(
+            particleCount = 100,
+            speciesCount = 4,
+            rMax = 115f,
+            worldScale = 1.0f,
+            pcModeEnabled = true,
+            boundaryMode = BoundaryMode.WRAP,
+        )
+        engine.setWorldBounds(1000f, 1600f)
+        engine.updateConfig(cfg)
+        engine.respawnParticles()
+
+        val (x0Before, y0Before) = engine.getParticlePosition(0)
+        val (x1Before, y1Before) = engine.getParticlePosition(1)
+        val dxBefore = x1Before - x0Before
+        val dyBefore = y1Before - y0Before
+
+        engine.setWorldBounds(10_000f, 16_000f, rescalePositions = false)
+
+        val (x0After, y0After) = engine.getParticlePosition(0)
+        val (x1After, y1After) = engine.getParticlePosition(1)
+        assertEquals(x0Before + 4500f, x0After, 0.5f)
+        assertEquals(y0Before + 7200f, y0After, 0.5f)
+        assertEquals(dxBefore, x1After - x0After, 0.5f)
+        assertEquals(dyBefore, y1After - y0After, 0.5f)
+    }
 }
 

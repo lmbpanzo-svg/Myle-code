@@ -116,7 +116,7 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun applyWorldBounds(worldScale: Float) {
+    private fun applyWorldBounds(worldScale: Float, rescalePositions: Boolean = true) {
         val maxScale = if (_uiState.value.config.pcModeEnabled) {
             ParticleEngine.MAX_WORLD_SCALE_PC
         } else {
@@ -138,7 +138,7 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
             normalizedH = minWorld * aspect
         }
         engine.touchRadius = _uiState.value.config.brushRadius.coerceIn(30f, 360f) * safeScale
-        engine.setWorldBounds(normalizedW, normalizedH)
+        engine.setWorldBounds(normalizedW, normalizedH, rescalePositions = rescalePositions)
     }
 
     fun togglePlayPause() {
@@ -218,10 +218,14 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun updateCamera(zoom: Float, panX: Float, panY: Float) {
-        val minZoom = if (_uiState.value.config.pcModeEnabled) 0.15f else 0.5f
+        val pc = _uiState.value.config.pcModeEnabled
+        val minZoom = if (pc) 0.15f else 0.5f
+        val maxZoom = if (pc) 16.0f else 6.0f
+        val clampedZoom = zoom.coerceIn(minZoom, maxZoom)
+        engine.cameraZoom = clampedZoom
         _uiState.update {
             it.copy(
-                cameraZoom = zoom.coerceIn(minZoom, 6.0f),
+                cameraZoom = clampedZoom,
                 cameraPanX = panX,
                 cameraPanY = panY,
             )
@@ -229,6 +233,7 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun resetCamera() {
+        engine.cameraZoom = 1f
         _uiState.update { it.copy(cameraZoom = 1f, cameraPanX = 0f, cameraPanY = 0f) }
     }
 
@@ -689,11 +694,17 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
             worldScale = nextScale,
         )
         engine.updateConfig(nextConfig)
-        applyWorldBounds(nextScale)
+        applyWorldBounds(nextScale, rescalePositions = false)
+        val clampedZoom = if (enabled) {
+            state.cameraZoom
+        } else {
+            state.cameraZoom.coerceIn(0.5f, 6.0f)
+        }
+        engine.cameraZoom = clampedZoom
         _uiState.update {
             it.copy(
                 config = nextConfig,
-                cameraZoom = if (enabled) it.cameraZoom else it.cameraZoom.coerceAtLeast(0.5f),
+                cameraZoom = clampedZoom,
             )
         }
     }
@@ -818,7 +829,7 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
         }
         val clamped = ((scale * 10f).roundToInt() / 10f).coerceIn(0.5f, maxScale)
         updateConfig { it.copy(worldScale = clamped) }
-        applyWorldBounds(clamped)
+        applyWorldBounds(clamped, rescalePositions = false)
     }
 
     fun setSpeciesColor(speciesIndex: Int, color: Color) {

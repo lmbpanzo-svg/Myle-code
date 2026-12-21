@@ -409,6 +409,19 @@ fun PhysicsControlSheet(
                 onValueChange = onWorldScaleChange,
                 testTag = "slider_world_scale",
             )
+            val estArea = (1000f * config.worldScale) * (1600f * config.worldScale)
+            val estNeighbors = config.particleCount * (kotlin.math.PI.toFloat() * config.rMax * config.rMax / estArea.coerceAtLeast(1f))
+            if (estNeighbors < 4.0f) {
+                Text(
+                    text = String.format(
+                        Locale.US,
+                        "Sparse area (~%.1f neighbors/particle if spread out). Existing clusters stay intact when resizing — raise Particles or Max Radius to fill the space.",
+                        estNeighbors,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LabAmber,
+                )
+            }
             Text(
                 text = "Boundary Condition",
                 style = MaterialTheme.typography.bodySmall,

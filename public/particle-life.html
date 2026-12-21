@@ -1019,6 +1019,7 @@
         <div class="slider-row">
           <div class="slider-labels"><span>Area Size</span><span class="slider-val" id="valWorldScale">1.0x</span></div>
           <input type="range" id="slWorldScale" min="0.5" max="3.0" step="0.1" value="1.0" />
+          <div id="worldScaleDensityHint" style="display:none; font-size:11px; color:var(--amber); line-height:1.35; margin-top:2px;"></div>
         </div>
         <div class="chip-row">
           <button class="pill-btn active-cyan" id="btnWrapMode">Wraparound</button>
@@ -1592,7 +1593,7 @@
         const toAdd = Math.min(burstCount, cap - current);
         ensureCapacity(current + toAdd);
         const sCount = state.speciesCount;
-        const scale = Math.min(MAX_WORLD_SCALE_PC, Math.max(0.4, state.worldScale));
+        const scale = Math.min(MAX_WORLD_SCALE_STANDARD, Math.max(0.4, state.worldScale));
         const safeBrushRadius = Math.min(360, Math.max(30, state.brushRadius));
         const scatter = (safeBrushRadius * 0.35) * scale;
         const fixedSp = state.spawnSpeciesIndex >= 0 && state.spawnSpeciesIndex < sCount
@@ -1710,6 +1711,7 @@
 
         const touchOn = touch.active && state.activeTool !== 'PAN_ZOOM' && state.activeTool !== 'SPAWN';
         const tX = touch.worldX, tY = touch.worldY, tR = touch.radius, tRSq = tR * tR;
+        const tStrengthScale = Math.min(MAX_WORLD_SCALE_PC, Math.max(0.5, state.worldScale / Math.max(0.15, state.cameraZoom)));
 
         for (let step = 0; step < subSteps; step++) {
           const minCellSize = Math.max(rMax, Math.sqrt((w * h) / MAX_GRID_CELLS));
@@ -1830,7 +1832,7 @@
               const tdSq = tdx * tdx + tdy * tdy;
               if (tdSq >= 1 && tdSq <= tRSq) {
                 const td = Math.sqrt(tdSq);
-                const strength = 2400 * (1 - td / tR);
+                const strength = 2400 * tStrengthScale * (1 - td / tR);
                 const ux = tdx / td, uy = tdy / td;
                 if (state.activeTool === 'ATTRACT') {
                   ax += ux * strength; ay += uy * strength;
@@ -1867,7 +1869,7 @@
         }
       }
 
-      function resizeCanvas() {
+      function resizeCanvas(rescalePositions = true) {
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const w = window.innerWidth;
         const h = window.innerHeight;
@@ -1888,10 +1890,28 @@
           newH = minWorld * aspect;
         }
         if (Math.abs(oldW - newW) > 0.5 || Math.abs(oldH - newH) > 0.5) {
-          const sx = newW / oldW, sy = newH / oldH;
-          for (let i = 0; i < state.particleCount; i++) {
-            posX[i] = Math.min(newW - 0.01, Math.max(0, posX[i] * sx));
-            posY[i] = Math.min(newH - 0.01, Math.max(0, posY[i] * sy));
+          if (rescalePositions) {
+            const sx = newW / oldW, sy = newH / oldH;
+            for (let i = 0; i < state.particleCount; i++) {
+              posX[i] = Math.min(newW - 0.01, Math.max(0, posX[i] * sx));
+              posY[i] = Math.min(newH - 0.01, Math.max(0, posY[i] * sy));
+            }
+          } else {
+            const ox = (newW - oldW) * 0.5;
+            const oy = (newH - oldH) * 0.5;
+            const wrap = state.boundaryMode === 'WRAP';
+            const margin = Math.max(2, state.particleRadius);
+            for (let i = 0; i < state.particleCount; i++) {
+              const nx = posX[i] + ox;
+              const ny = posY[i] + oy;
+              if (wrap) {
+                posX[i] = wrapCoord(nx, newW);
+                posY[i] = wrapCoord(ny, newH);
+              } else {
+                posX[i] = Math.min(Math.max(margin, newW - margin), Math.max(margin, nx));
+                posY[i] = Math.min(Math.max(margin, newH - margin), Math.max(margin, ny));
+              }
+            }
           }
           state.worldW = newW;
           state.worldH = newH;
@@ -1964,7 +1984,7 @@
           ctx.fillStyle = '#060A14';
           ctx.fillRect(0, 0, cw, ch);
 
-          const effectiveRadius = state.particleRadius / Math.min(1.55, Math.max(0.75, Math.sqrt(state.worldScale)));
+          const effectiveRadius = state.particleRadius / Math.min(2.6, Math.max(0.75, Math.sqrt(state.worldScale)));
           const worldR = (effectiveRadius * Math.min(window.devicePixelRatio || 1, 2)) / baseScale;
 
         if (state.trailsEnabled) {
@@ -2082,7 +2102,7 @@
           }
           const safeBrushR = Math.min(360, Math.max(30, state.brushRadius));
           const rad = state.activeTool === 'SPAWN'
-            ? Math.max(10 * dpr, (safeBrushR * 0.35) * state.worldScale * baseScale * state.cameraZoom)
+            ? Math.max(10 * dpr, (safeBrushR * 0.35) * Math.min(MAX_WORLD_SCALE_STANDARD, Math.max(0.4, state.worldScale)) * baseScale * state.cameraZoom)
             : touch.radius * baseScale * state.cameraZoom;
           const rx = touch.active ? touch.screenX * dpr : cw * 0.5;
           const ry = touch.active ? touch.screenY * dpr : ch * 0.5;
@@ -2149,7 +2169,8 @@
           const mid = { x: (pts[0].x + pts[1].x) * 0.5, y: (pts[0].y + pts[1].y) * 0.5 };
           if (lastPinchDist !== null && lastPanMid !== null) {
             const minZoom = state.pcModeEnabled ? 0.15 : 0.5;
-            state.cameraZoom = Math.min(6.0, Math.max(minZoom, state.cameraZoom * (dist / lastPinchDist)));
+            const maxZoom = state.pcModeEnabled ? 16.0 : 6.0;
+            state.cameraZoom = Math.min(maxZoom, Math.max(minZoom, state.cameraZoom * (dist / lastPinchDist)));
             state.cameraPanX += (mid.x - lastPanMid.x) * dpr;
             state.cameraPanY += (mid.y - lastPanMid.y) * dpr;
             updateCamResetBtn();
@@ -2179,7 +2200,8 @@
         e.preventDefault();
         const factor = e.deltaY < 0 ? 1.1 : 0.9;
         const minZoom = state.pcModeEnabled ? 0.15 : 0.5;
-        state.cameraZoom = Math.min(6.0, Math.max(minZoom, state.cameraZoom * factor));
+        const maxZoom = state.pcModeEnabled ? 16.0 : 6.0;
+        state.cameraZoom = Math.min(maxZoom, Math.max(minZoom, state.cameraZoom * factor));
         updateCamResetBtn();
       }, { passive: false });
 
@@ -2899,9 +2921,10 @@
           if (state.particleCount > MAX_PARTICLES) state.particleCount = MAX_PARTICLES;
           if (state.worldScale > MAX_WORLD_SCALE_STANDARD) state.worldScale = MAX_WORLD_SCALE_STANDARD;
           if (state.cameraZoom < 0.5) state.cameraZoom = 0.5;
+          if (state.cameraZoom > 6.0) state.cameraZoom = 6.0;
           shrinkCapacityIfIdle();
         }
-        resizeCanvas();
+        resizeCanvas(false);
         syncControlsFromState();
         updateCamResetBtn();
       }
@@ -2999,7 +3022,7 @@
       document.getElementById('slWorldScale').oninput = (e) => {
         const maxScale = maxAllowedWorldScale();
         state.worldScale = Math.min(maxScale, Math.max(0.5, Math.round(parseFloat(e.target.value) * 10) / 10));
-        resizeCanvas();
+        resizeCanvas(false);
         syncControlsFromState();
       };
       document.getElementById('btnWrapMode').onclick = () => { state.boundaryMode = 'WRAP'; syncControlsFromState(); };
@@ -3194,6 +3217,17 @@
         slWS.max = String(maxAllowedWorldScale());
         document.getElementById('valWorldScale').textContent = `${state.worldScale.toFixed(1)}x`;
         slWS.value = state.worldScale;
+        const densityHint = document.getElementById('worldScaleDensityHint');
+        if (densityHint) {
+          const estArea = Math.max(1, state.worldW * state.worldH);
+          const estNeighbors = state.particleCount * (Math.PI * state.rMax * state.rMax / estArea);
+          if (estNeighbors < 4.0) {
+            densityHint.style.display = 'block';
+            densityHint.textContent = `Sparse area (~${estNeighbors.toFixed(1)} neighbors/particle if spread out). Existing clusters stay intact when resizing — raise Particles or Max Radius to fill the space.`;
+          } else {
+            densityHint.style.display = 'none';
+          }
+        }
         document.getElementById('btnWrapMode').className = 'pill-btn' + (state.boundaryMode === 'WRAP' ? ' active-cyan' : '');
         document.getElementById('btnBounceMode').className = 'pill-btn' + (state.boundaryMode === 'BOUNCE' ? ' active-cyan' : '');
 
