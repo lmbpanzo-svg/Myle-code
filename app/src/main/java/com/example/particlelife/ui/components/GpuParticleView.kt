@@ -307,13 +307,14 @@ void main() {
     if (r > 1.0) discard;
     if (uGlowOn != 0) {
         // Point quad is 2.8x core diameter; keep solid core edge right at r = 1/2.8 (~0.357) to match CPU 1:1
-        float core = smoothstep(0.41, 0.33, r);
+        // GLSL ES 3.10 requires edge0 < edge1 in smoothstep()
+        float core = 1.0 - smoothstep(0.33, 0.41, r);
         float halo = (1.0 - smoothstep(0.32, 1.0, r)) * 0.24;
         float a = clamp(core + halo, 0.0, 1.0);
         fragColor = vec4(vColor * a, a);
     } else {
         // Crisp solid disk matching CPU drawPoints diameter 1:1
-        float a = smoothstep(1.0, 0.78, r);
+        float a = 1.0 - smoothstep(0.78, 1.0, r);
         fragColor = vec4(vColor * a, a);
     }
 }

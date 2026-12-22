@@ -825,8 +825,9 @@
         <div style="font-size:9.5px; opacity:0.9;">Email lmylesbpanzo@gmail.com</div>
       </div>
     </div>
-    <div class="top-actions">
-      <a id="downloadApkBtn" class="pill-btn active-emerald" href="https://github.com/lmbpanzo-svg/Myles-code/releases/download/latest-apk/app-debug.apk" target="_blank" rel="noopener" style="text-decoration:none; height:44px; padding:0 12px; border-radius:22px; white-space:nowrap;" title="Download Full Android App (APK)" aria-label="Download Full Android App">⬇ Full App</a>
+    <div class="top-actions" style="flex-wrap:wrap; justify-content:flex-end; gap:6px;">
+      <button id="toggleGpuBtn" class="pill-btn" style="height:44px; padding:0 11px; border-radius:22px; white-space:nowrap;" title="Toggle WebGPU Acceleration" aria-label="Toggle WebGPU Acceleration">CPU</button>
+      <a id="downloadApkBtn" class="pill-btn active-emerald" href="https://github.com/lmbpanzo-svg/Myles-code/releases/download/latest-apk/app-debug.apk" target="_blank" rel="noopener" style="text-decoration:none; height:44px; padding:0 11px; border-radius:22px; white-space:nowrap;" title="Download Full Android App (APK)" aria-label="Download Full Android App">⬇ Full App</a>
       <button id="toggleTrailsBtn" class="icon-circle active" title="Toggle Motion Trails" aria-label="Toggle Motion Trails">✦</button>
       <button id="toggleHudBtn" class="icon-circle" title="Show/Hide HUD" aria-label="Show/Hide HUD">👁</button>
     </div>
@@ -941,12 +942,20 @@
           <div class="slider-labels"><span>Species (Colors)</span><span class="slider-val" id="valSpecies">6</span></div>
           <input type="range" id="slSpecies" min="1" max="8" step="1" value="6" />
         </div>
+        <div id="gpuModeCard" style="border:1px solid var(--outline); border-radius:12px; padding:8px 10px; background:var(--void);">
+          <label class="switch-row">
+            <div>
+              <div style="font-size:13px;" id="gpuModeTitle"><strong>GPU Acceleration (WebGPU)</strong></div>
+              <div class="switch-sub" id="gpuStatusBadge" style="color:var(--cyan); margin-top:2px;">WebGPU ready — toggle anytime (no PC Mode needed)</div>
+            </div>
+            <input type="checkbox" id="chkGpuMode" />
+          </label>
+        </div>
         <div id="pcModeCard" style="border:1px solid var(--outline); border-radius:12px; padding:8px 10px; background:var(--void);">
           <label class="switch-row">
             <div>
               <div style="font-size:13px;" id="pcModeTitle"><strong>PC Mode (200k+ &amp; Big Area)</strong></div>
               <div class="switch-sub" id="pcModeSub">Warning: built for desktop/PC hardware</div>
-              <div class="switch-sub" id="gpuStatusBadge" style="color:var(--cyan); margin-top:2px;">GPU: Auto (WebGPU in PC Mode)</div>
             </div>
             <input type="checkbox" id="chkPcMode" />
           </label>
@@ -1424,6 +1433,7 @@
         randomizeRadiiWithRules: false,
         randomizerLimitsOpen: false,
         pcModeEnabled: false,
+        gpuModeEnabled: false,
         worldScale: 1.0,
         worldW: 1000,
         worldH: 1000,
@@ -2030,6 +2040,25 @@
 
       function updateGpuStatusLabel() {
         const badge = document.getElementById('gpuStatusBadge');
+        const btn = document.getElementById('toggleGpuBtn');
+        const chk = document.getElementById('chkGpuMode');
+        const card = document.getElementById('gpuModeCard');
+        const title = document.getElementById('gpuModeTitle');
+        if (btn) {
+          btn.className = 'pill-btn' + (
+            webGpu.active ? ' active-emerald'
+              : webGpu.initializing ? ' active-cyan'
+                : (webGpu.failedReason && state.gpuModeEnabled) ? ' active-amber'
+                  : ''
+          );
+          btn.textContent = webGpu.active ? 'GPU' : webGpu.initializing ? 'GPU…' : 'CPU';
+        }
+        if (chk) chk.checked = state.gpuModeEnabled && !webGpu.failedReason;
+        if (title) title.style.color = webGpu.active ? 'var(--emerald)' : webGpu.failedReason ? 'var(--amber)' : 'var(--text-primary)';
+        if (card) {
+          card.style.borderColor = webGpu.active ? 'rgba(52, 211, 153, 0.6)' : webGpu.failedReason ? 'rgba(251, 191, 36, 0.55)' : 'var(--outline)';
+          card.style.background = webGpu.active ? 'rgba(52, 211, 153, 0.12)' : webGpu.failedReason ? 'rgba(251, 191, 36, 0.10)' : 'var(--void)';
+        }
         if (!badge) return;
         if (webGpu.active) {
           badge.style.color = 'var(--emerald)';
@@ -2045,7 +2074,7 @@
           badge.textContent = 'WebGPU unavailable in this browser — using CPU';
         } else {
           badge.style.color = 'var(--cyan)';
-          badge.textContent = 'WebGPU ready — turns on automatically in PC Mode';
+          badge.textContent = 'WebGPU ready — toggle anytime (no PC Mode needed)';
         }
       }
 
@@ -2303,13 +2332,13 @@
           let r = length(in.local);
           if (r > 1.0) { discard; }
           if (rp.glowOn > 0.5) {
-            // Point quad is 2.8x core diameter; match CPU solid core edge at r = 1/2.8 (~0.357)
-            let core = smoothstep(0.41, 0.33, r);
+            // WGSL smoothstep requires low < high; invert with 1.0 - smoothstep(...)
+            let core = 1.0 - smoothstep(0.33, 0.41, r);
             let halo = (1.0 - smoothstep(0.32, 1.0, r)) * 0.24;
             let a = clamp(core + halo, 0.0, 1.0);
             return vec4<f32>(in.color * a, a);
           } else {
-            let a = smoothstep(1.0, 0.78, r);
+            let a = 1.0 - smoothstep(0.78, 1.0, r);
             return vec4<f32>(in.color * a, a);
           }
         }
@@ -2333,9 +2362,10 @@
         return mod;
       }
 
-      async function initWebGpuIfNeeded() {
+      async function initWebGpuIfNeeded(forceRetry = false) {
+        if (forceRetry) webGpu.failedReason = '';
         if (webGpu.ready) {
-          webGpu.active = state.pcModeEnabled;
+          webGpu.active = state.gpuModeEnabled;
           if (webGpu.active) {
             gpuMarkFullUpload();
             gpuResizeCanvas(canvas.width, canvas.height);
@@ -2345,6 +2375,7 @@
           return webGpu.active;
         }
         if (webGpu.initializing || !webGpu.supported || webGpu.failedReason) {
+          if (!webGpu.supported || webGpu.failedReason) state.gpuModeEnabled = false;
           updateGpuStatusLabel();
           return false;
         }
@@ -2504,11 +2535,12 @@
           webGpu.dirtyFull = true;
           webGpu.pingPong = 0;
           gpuResizeCanvas(canvas.width, canvas.height);
-          webGpu.active = state.pcModeEnabled;
+          webGpu.active = state.gpuModeEnabled;
           gpuCanvasEl.style.display = webGpu.active ? 'block' : 'none';
         } catch (err) {
-          webGpu.failedReason = err && err.message ? err.message.slice(0, 48) : 'init error';
+          webGpu.failedReason = err && err.message ? err.message.slice(0, 64) : 'init error';
           webGpu.active = false;
+          state.gpuModeEnabled = false;
           gpuCanvasEl.style.display = 'none';
         } finally {
           webGpu.initializing = false;
@@ -3114,11 +3146,20 @@
         downloadApkBtn.href = `https://github.com/${owner}/${repo}/releases/download/latest-apk/app-debug.apk`;
       }
 
+      document.getElementById('toggleGpuBtn').onclick = () => {
+        setGpuModeEnabled(!state.gpuModeEnabled, true);
+      };
+
+      document.getElementById('chkGpuMode').onchange = (e) => {
+        setGpuModeEnabled(!!e.target.checked, true);
+      };
+
       document.getElementById('toggleHudBtn').onclick = () => {
         state.showHud = !state.showHud;
         if (!state.showHud) state.brushSettingsOpen = false;
         telemetryPill.classList.toggle('hidden-hud', !state.showHud);
         document.getElementById('creditsLabel').classList.toggle('hidden-hud', !state.showHud);
+        document.getElementById('toggleGpuBtn').classList.toggle('hidden-hud', !state.showHud);
         downloadApkBtn.classList.toggle('hidden-hud', !state.showHud);
         document.getElementById('toggleTrailsBtn').classList.toggle('hidden-hud', !state.showHud);
         document.getElementById('hudBottomControls').classList.toggle('hidden-hud', !state.showHud);
@@ -3747,6 +3788,17 @@
           (window.matchMedia && window.matchMedia('(pointer: coarse)').matches && Math.min(window.innerWidth, window.innerHeight) < 900);
       }
 
+      function setGpuModeEnabled(enabled, forceRetry = false) {
+        state.gpuModeEnabled = enabled;
+        if (!enabled) {
+          webGpu.active = false;
+          if (gpuCanvasEl) gpuCanvasEl.style.display = 'none';
+          updateGpuStatusLabel();
+        } else {
+          initWebGpuIfNeeded(forceRetry);
+        }
+      }
+
       function applyPcMode(enabled) {
         state.pcModeEnabled = enabled;
         if (!enabled) {
@@ -3754,12 +3806,10 @@
           if (state.worldScale > MAX_WORLD_SCALE_STANDARD) state.worldScale = MAX_WORLD_SCALE_STANDARD;
           if (state.cameraZoom < 0.5) state.cameraZoom = 0.5;
           if (state.cameraZoom > 6.0) state.cameraZoom = 6.0;
-          webGpu.active = false;
-          gpuCanvasEl.style.display = 'none';
           shrinkCapacityIfIdle();
           updateGpuStatusLabel();
         } else {
-          initWebGpuIfNeeded();
+          setGpuModeEnabled(true, false);
         }
         resizeCanvas(false);
         syncControlsFromState();
@@ -4320,16 +4370,28 @@
           lastSpawnTime = now;
         }
         if (webGpu.active && webGpu.ready) {
-          stepAndRenderWebGpu(dt, state.isPlaying);
-          if (state.isPlaying) {
-            frameCount++;
-            if (now - fpsWindowStart >= 500) {
-              currentFps = Math.round((frameCount * 1000) / (now - fpsWindowStart));
-              fpsWindowStart = now;
-              frameCount = 0;
-            }
+          let gpuOk = true;
+          try {
+            stepAndRenderWebGpu(dt, state.isPlaying);
+          } catch (err) {
+            gpuOk = false;
+            state.gpuModeEnabled = false;
+            disableWebGpuFallback(err && err.message ? err.message : 'render error');
           }
-          renderOverlayOnly();
+          if (gpuOk) {
+            if (state.isPlaying) {
+              frameCount++;
+              if (now - fpsWindowStart >= 500) {
+                currentFps = Math.round((frameCount * 1000) / (now - fpsWindowStart));
+                fpsWindowStart = now;
+                frameCount = 0;
+              }
+            }
+            renderOverlayOnly();
+          } else {
+            if (state.isPlaying) stepPhysics(dt);
+            render();
+          }
         } else {
           if (state.isPlaying) {
             stepPhysics(dt);
