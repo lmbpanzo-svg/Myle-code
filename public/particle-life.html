@@ -38,6 +38,15 @@
       user-select: none;
     }
 
+    #gpuCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: none;
+      pointer-events: none;
+    }
+
     #simCanvas {
       position: fixed;
       inset: 0;
@@ -801,6 +810,7 @@
   </style>
 </head>
 <body>
+  <canvas id="gpuCanvas"></canvas>
   <canvas id="simCanvas"></canvas>
 
   <!-- Top Telemetry & Quick Toggles -->
@@ -936,6 +946,7 @@
             <div>
               <div style="font-size:13px;" id="pcModeTitle"><strong>PC Mode (200k+ &amp; Big Area)</strong></div>
               <div class="switch-sub" id="pcModeSub">Warning: built for desktop/PC hardware</div>
+              <div class="switch-sub" id="gpuStatusBadge" style="color:var(--cyan); margin-top:2px;">GPU: Auto (WebGPU in PC Mode)</div>
             </div>
             <input type="checkbox" id="chkPcMode" />
           </label>
@@ -1584,6 +1595,7 @@
         for (let i = 0; i < state.particleCount; i++) {
           spawnSingleParticle(i, pattern, state.speciesCount);
         }
+        if (typeof gpuMarkFullUpload === 'function') gpuMarkFullUpload();
       }
 
       function effectiveBrushScale() {
@@ -1645,6 +1657,7 @@
         state.particleCount = current + toAdd;
         document.getElementById('valParticles').textContent = state.particleCount.toLocaleString();
         document.getElementById('slParticles').value = state.particleCount;
+        if (typeof gpuQueueSliceUpload === 'function') gpuQueueSliceUpload(current, state.particleCount);
         return state.particleCount;
       }
 
@@ -1926,7 +1939,755 @@
           state.worldW = newW;
           state.worldH = newH;
         }
+        if (typeof gpuQueueWorldShift === 'function' && (Math.abs(oldW - newW) > 0.5 || Math.abs(oldH - newH) > 0.5)) {
+          gpuQueueWorldShift((newW - oldW) * 0.5, (newH - oldH) * 0.5);
+        }
+        if (typeof gpuResizeCanvas === 'function') gpuResizeCanvas(canvas.width, canvas.height);
         touch.radius = effectiveTouchRadiusWorld();
+      }
+
+      // ===== WebGPU Compute + Render Engine (250k+ particles @ high FPS on PC) =====
+      const gpuCanvasEl = document.getElementById('gpuCanvas');
+      const webGpu = {
+        supported: typeof navigator !== 'undefined' && !!navigator.gpu,
+        ready: false,
+        initializing: false,
+        active: false,
+        failedReason: '',
+        device: null,
+        context: null,
+        format: null,
+        clearPipeline: null,
+        buildPipeline: null,
+        stepPipeline: null,
+        renderPipeline: null,
+        simParamsBuf: null,
+        matricesBuf: null,
+        renderParamsBuf: null,
+        colorsBuf: null,
+        particlesA: null,
+        particlesB: null,
+        typesBuf: null,
+        densityA: null,
+        densityB: null,
+        gridHeadBuf: null,
+        gridNextBuf: null,
+        bindClear: null,
+        bindBuildA: null,
+        bindBuildB: null,
+        bindStepAtoB: null,
+        bindStepBtoA: null,
+        bindRenderA: null,
+        bindRenderB: null,
+        pingPong: 0,
+        dirtyFull: true,
+        pendingSlice: null,
+        lastGridCells: 0,
+        simData: new ArrayBuffer(128),
+        matData: new Float32Array(16 * 4 * 3),
+        renData: new Float32Array(12),
+        colData: new Float32Array(MAX_SPECIES * 4),
+      };
+      webGpu.simF32 = new Float32Array(webGpu.simData);
+      webGpu.simU32 = new Uint32Array(webGpu.simData);
+
+      function gpuMarkFullUpload() {
+        webGpu.dirtyFull = true;
+        webGpu.pendingSlice = null;
+        webGpu.pendingShiftX = 0;
+        webGpu.pendingShiftY = 0;
+      }
+
+      function gpuQueueWorldShift(ox, oy) {
+        if (!webGpu.active || webGpu.dirtyFull) return;
+        webGpu.pendingShiftX = (webGpu.pendingShiftX || 0) + ox;
+        webGpu.pendingShiftY = (webGpu.pendingShiftY || 0) + oy;
+      }
+
+      function gpuUploadTypesOnly() {
+        if (!webGpu.active || !webGpu.device || webGpu.dirtyFull) return;
+        const n = state.particleCount;
+        const tp = new Uint32Array(n);
+        for (let i = 0; i < n; i++) tp[i] = types[i];
+        webGpu.device.queue.writeBuffer(webGpu.typesBuf, 0, tp);
+      }
+
+      function gpuQueueSliceUpload(startIdx, endIdx) {
+        if (!webGpu.active || webGpu.dirtyFull) return;
+        if (!webGpu.pendingSlice) {
+          webGpu.pendingSlice = [startIdx, endIdx];
+        } else {
+          webGpu.pendingSlice[0] = Math.min(webGpu.pendingSlice[0], startIdx);
+          webGpu.pendingSlice[1] = Math.max(webGpu.pendingSlice[1], endIdx);
+        }
+      }
+
+      function gpuResizeCanvas(cw, ch) {
+        if (!gpuCanvasEl) return;
+        gpuCanvasEl.width = Math.max(1, cw);
+        gpuCanvasEl.height = Math.max(1, ch);
+      }
+
+      function updateGpuStatusLabel() {
+        const badge = document.getElementById('gpuStatusBadge');
+        if (!badge) return;
+        if (webGpu.active) {
+          badge.style.color = 'var(--emerald)';
+          badge.textContent = 'WebGPU Active • GPU compute shaders running';
+        } else if (webGpu.initializing) {
+          badge.style.color = 'var(--amber)';
+          badge.textContent = 'Initializing WebGPU…';
+        } else if (webGpu.failedReason) {
+          badge.style.color = 'var(--amber)';
+          badge.textContent = `CPU fallback (${webGpu.failedReason})`;
+        } else if (!webGpu.supported) {
+          badge.style.color = 'var(--text-secondary)';
+          badge.textContent = 'WebGPU unavailable in this browser — using CPU';
+        } else {
+          badge.style.color = 'var(--cyan)';
+          badge.textContent = 'WebGPU ready — turns on automatically in PC Mode';
+        }
+      }
+
+      const WGSL_COMMON = /* wgsl */`
+        struct SimParams {
+          worldW: f32, worldH: f32, halfW: f32, halfH: f32,
+          baseRMax: f32, rMax: f32, accelScale: f32, frictionFactor: f32,
+          subDt: f32, invCellW: f32, invCellH: f32, particleRadius: f32,
+          crowdRadiusSq: f32, invCrowdRadius: f32, invCrowdThresh: f32, crowdStrength: f32,
+          touchX: f32, touchY: f32, touchRadius: f32, touchStrength: f32,
+          count: u32, cols: u32, rows: u32, totalCells: u32,
+          wrap: u32, crowdOn: u32, crowdThresh: u32, touchTool: u32,
+          maxNeighbors: u32, speciesCount: u32, shiftX: f32, shiftY: f32,
+        };
+        struct Matrices {
+          force: array<vec4<f32>, 16>,
+          maxR: array<vec4<f32>, 16>,
+          minR: array<vec4<f32>, 16>,
+        };
+        fn matGet(arr: array<vec4<f32>, 16>, idx: u32) -> f32 {
+          let v = arr[idx >> 2u];
+          let c = idx & 3u;
+          if (c == 0u) { return v.x; }
+          if (c == 1u) { return v.y; }
+          if (c == 2u) { return v.z; }
+          return v.w;
+        }
+        fn wrapCoord(val: f32, maxV: f32) -> f32 {
+          let m = val - floor(val / maxV) * maxV;
+          return select(m, 0.0, m >= maxV || m < 0.0);
+        }
+      `;
+
+      const WGSL_CLEAR = WGSL_COMMON + /* wgsl */`
+        @group(0) @binding(0) var<uniform> params: SimParams;
+        @group(0) @binding(1) var<storage, read_write> gridHead: array<atomic<i32>>;
+        @compute @workgroup_size(256)
+        fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+          let idx = gid.x;
+          if (idx < params.totalCells) {
+            atomicStore(&gridHead[idx], -1);
+          }
+        }
+      `;
+
+      const WGSL_BUILD = WGSL_COMMON + /* wgsl */`
+        @group(0) @binding(0) var<uniform> params: SimParams;
+        @group(0) @binding(1) var<storage, read> particles: array<vec4<f32>>;
+        @group(0) @binding(2) var<storage, read_write> gridHead: array<atomic<i32>>;
+        @group(0) @binding(3) var<storage, read_write> gridNext: array<i32>;
+        @compute @workgroup_size(256)
+        fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+          let i = gid.x;
+          if (i >= params.count) { return; }
+          let p = particles[i].xy;
+          let cx = u32(clamp(i32(floor(p.x * params.invCellW)), 0, i32(params.cols) - 1));
+          let cy = u32(clamp(i32(floor(p.y * params.invCellH)), 0, i32(params.rows) - 1));
+          let cell = cy * params.cols + cx;
+          let prev = atomicExchange(&gridHead[cell], i32(i));
+          gridNext[i] = prev;
+        }
+      `;
+
+      const WGSL_STEP = WGSL_COMMON + /* wgsl */`
+        @group(0) @binding(0) var<uniform> params: SimParams;
+        @group(0) @binding(1) var<uniform> mats: Matrices;
+        @group(0) @binding(2) var<storage, read> particlesIn: array<vec4<f32>>;
+        @group(0) @binding(3) var<storage, read_write> particlesOut: array<vec4<f32>>;
+        @group(0) @binding(4) var<storage, read> types: array<u32>;
+        @group(0) @binding(5) var<storage, read> densityIn: array<i32>;
+        @group(0) @binding(6) var<storage, read_write> densityOut: array<i32>;
+        @group(0) @binding(7) var<storage, read> gridHead: array<i32>;
+        @group(0) @binding(8) var<storage, read> gridNext: array<i32>;
+
+        @compute @workgroup_size(128)
+        fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+          let i = gid.x;
+          if (i >= params.count) { return; }
+          let pv = particlesIn[i];
+          let xi = pv.x;
+          let yi = pv.y;
+          let vxi = pv.z;
+          let vyi = pv.w;
+          let tOff = types[i] * 8u;
+          let dI = densityIn[i];
+          let cols = i32(params.cols);
+          let rows = i32(params.rows);
+          let cx = clamp(i32(floor(xi * params.invCellW)), 0, cols - 1);
+          let cy = clamp(i32(floor(yi * params.invCellH)), 0, rows - 1);
+          let wrap = params.wrap != 0u;
+          let crowdOn = params.crowdOn != 0u;
+          let cThresh = i32(params.crowdThresh);
+
+          var totalFx: f32 = 0.0;
+          var totalFy: f32 = 0.0;
+          var localCount: i32 = 0;
+          var checked: u32 = 0u;
+
+          let minY = select(max(0, cy - 1), cy - 1, wrap);
+          let maxY = select(min(rows - 1, cy + 1), cy + 1, wrap);
+          let minX = select(max(0, cx - 1), cx - 1, wrap);
+          let maxX = select(min(cols - 1, cx + 1), cx + 1, wrap);
+
+          for (var dyCell = minY; dyCell <= maxY; dyCell = dyCell + 1) {
+            if (checked >= params.maxNeighbors) { break; }
+            var ny = dyCell;
+            if (wrap) {
+              if (ny < 0) { ny = ny + rows; } else if (ny >= rows) { ny = ny - rows; }
+            }
+            let rowOff = ny * cols;
+            for (var dxCell = minX; dxCell <= maxX; dxCell = dxCell + 1) {
+              if (checked >= params.maxNeighbors) { break; }
+              var nx = dxCell;
+              if (wrap) {
+                if (nx < 0) { nx = nx + cols; } else if (nx >= cols) { nx = nx - cols; }
+              }
+              var j = gridHead[rowOff + nx];
+              loop {
+                if (j == -1 || checked >= params.maxNeighbors) { break; }
+                let ju = u32(j);
+                if (ju != i) {
+                  let pj = particlesIn[ju].xy;
+                  var dx = pj.x - xi;
+                  var dy = pj.y - yi;
+                  if (wrap) {
+                    if (dx > params.halfW) { dx = dx - params.worldW; } else if (dx < -params.halfW) { dx = dx + params.worldW; }
+                    if (dy > params.halfH) { dy = dy - params.worldH; } else if (dy < -params.halfH) { dy = dy + params.worldH; }
+                  }
+                  let dSq = dx * dx + dy * dy;
+                  let pairIdx = tOff + types[ju];
+                  let pairRMax = matGet(mats.maxR, pairIdx);
+                  if (dSq < pairRMax * pairRMax) {
+                    checked = checked + 1u;
+                    if (dSq < params.crowdRadiusSq) { localCount = localCount + 1; }
+                    if (dSq > 1e-4) {
+                      let dist = sqrt(dSq);
+                      let pairRMin = clamp(matGet(mats.minR, pairIdx), 4.0, pairRMax * 0.90);
+                      var f: f32;
+                      if (dist < pairRMin) {
+                        f = dist / pairRMin - 1.0;
+                      } else {
+                        let span = max(1.0, pairRMax - pairRMin);
+                        f = matGet(mats.force, pairIdx) * (1.0 - abs(2.0 * dist - pairRMax - pairRMin) / span);
+                      }
+                      if (crowdOn && dSq < params.crowdRadiusSq) {
+                        let exI = f32(max(0, dI - cThresh));
+                        let exJ = f32(max(0, densityIn[ju] - cThresh));
+                        let avgEx = (exI + exJ) * 0.5;
+                        if (avgEx > 0.0) {
+                          let falloff = 1.0 - dist * params.invCrowdRadius;
+                          f = f - min(4.0, avgEx * params.invCrowdThresh) * params.crowdStrength * falloff;
+                        }
+                      }
+                      let s = f / dist;
+                      totalFx = totalFx + dx * s;
+                      totalFy = totalFy + dy * s;
+                    }
+                  }
+                }
+                j = gridNext[ju];
+              }
+            }
+          }
+
+          densityOut[i] = localCount;
+          var ax = totalFx * params.accelScale;
+          var ay = totalFy * params.accelScale;
+
+          if (params.touchTool != 0u) {
+            var tdx = params.touchX - xi;
+            var tdy = params.touchY - yi;
+            if (wrap) {
+              if (tdx > params.halfW) { tdx = tdx - params.worldW; } else if (tdx < -params.halfW) { tdx = tdx + params.worldW; }
+              if (tdy > params.halfH) { tdy = tdy - params.worldH; } else if (tdy < -params.halfH) { tdy = tdy + params.worldH; }
+            }
+            let tdSq = tdx * tdx + tdy * tdy;
+            if (tdSq >= 1.0 && tdSq <= params.touchRadius * params.touchRadius) {
+              let td = sqrt(tdSq);
+              let str = params.touchStrength * (1.0 - td / params.touchRadius);
+              let ux = tdx / td;
+              let uy = tdy / td;
+              if (params.touchTool == 1u) {
+                ax = ax + ux * str; ay = ay + uy * str;
+              } else if (params.touchTool == 2u) {
+                ax = ax - ux * str * 1.25; ay = ay - uy * str * 1.25;
+              } else if (params.touchTool == 3u) {
+                ax = ax + (-uy * str * 1.2 + ux * str * 0.25);
+                ay = ay + (ux * str * 1.2 + uy * str * 0.25);
+              }
+            }
+          }
+
+          var nvx = vxi * params.frictionFactor + ax * params.subDt;
+          var nvy = vyi * params.frictionFactor + ay * params.subDt;
+          var nx = xi + nvx * params.subDt + params.shiftX;
+          var ny = yi + nvy * params.subDt + params.shiftY;
+          let margin = max(2.0, params.particleRadius);
+          if (wrap) {
+            nx = wrapCoord(nx, params.worldW);
+            ny = wrapCoord(ny, params.worldH);
+          } else {
+            if (nx < margin) { nx = margin; if (nvx < 0.0) { nvx = -nvx * 0.75; } }
+            else if (nx > params.worldW - margin) { nx = params.worldW - margin; if (nvx > 0.0) { nvx = -nvx * 0.75; } }
+            if (ny < margin) { ny = margin; if (nvy < 0.0) { nvy = -nvy * 0.75; } }
+            else if (ny > params.worldH - margin) { ny = params.worldH - margin; if (nvy > 0.0) { nvy = -nvy * 0.75; } }
+          }
+          particlesOut[i] = vec4<f32>(nx, ny, nvx, nvy);
+        }
+      `;
+
+      const WGSL_RENDER = /* wgsl */`
+        struct RenderParams {
+          canvasW: f32, canvasH: f32, baseScale: f32, cameraZoom: f32,
+          panX: f32, panY: f32, radiusWorld: f32, glowOn: f32,
+          worldW: f32, worldH: f32, pad0: f32, pad1: f32,
+        };
+        struct VsOut {
+          @builtin(position) pos: vec4<f32>,
+          @location(0) local: vec2<f32>,
+          @location(1) color: vec3<f32>,
+        };
+        @group(0) @binding(0) var<uniform> rp: RenderParams;
+        @group(0) @binding(1) var<uniform> colors: array<vec4<f32>, 8>;
+        @group(0) @binding(2) var<storage, read> particles: array<vec4<f32>>;
+        @group(0) @binding(3) var<storage, read> types: array<u32>;
+
+        @vertex
+        fn vs_main(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> VsOut {
+          var corners = array<vec2<f32>, 6>(
+            vec2<f32>(-1.0, -1.0), vec2<f32>( 1.0, -1.0), vec2<f32>(-1.0,  1.0),
+            vec2<f32>(-1.0,  1.0), vec2<f32>( 1.0, -1.0), vec2<f32>( 1.0,  1.0),
+          );
+          let c = corners[vid];
+          let p = particles[iid].xy;
+          let cx = rp.canvasW * 0.5;
+          let cy = rp.canvasH * 0.5;
+          let worldScale = rp.baseScale * rp.cameraZoom;
+          let glowMul = select(1.0, 2.2, rp.glowOn > 0.5);
+          let radPx = max(1.0, rp.radiusWorld * worldScale * glowMul);
+          let sx = (p.x * rp.baseScale - cx) * rp.cameraZoom + cx + rp.panX + c.x * radPx;
+          let sy = (p.y * rp.baseScale - cy) * rp.cameraZoom + cy + rp.panY + c.y * radPx;
+          let ndcX = (sx / rp.canvasW) * 2.0 - 1.0;
+          let ndcY = 1.0 - (sy / rp.canvasH) * 2.0;
+          var out: VsOut;
+          out.pos = vec4<f32>(ndcX, ndcY, 0.0, 1.0);
+          out.local = c;
+          out.color = colors[types[iid] & 7u].xyz;
+          return out;
+        }
+
+        @fragment
+        fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+          let r = length(in.local);
+          if (r > 1.0) { discard; }
+          if (rp.glowOn > 0.5) {
+            let core = smoothstep(0.48, 0.34, r);
+            let halo = pow(max(0.0, 1.0 - r), 2.2) * 0.28;
+            let a = clamp(core + halo, 0.0, 1.0);
+            return vec4<f32>(in.color * a, a);
+          } else {
+            let a = smoothstep(1.0, 0.65, r);
+            return vec4<f32>(in.color * a, a);
+          }
+        }
+      `;
+
+      async function initWebGpuIfNeeded() {
+        if (webGpu.ready) {
+          webGpu.active = state.pcModeEnabled;
+          gpuCanvasEl.style.display = webGpu.active ? 'block' : 'none';
+          updateGpuStatusLabel();
+          return webGpu.active;
+        }
+        if (webGpu.initializing || !webGpu.supported || webGpu.failedReason) {
+          updateGpuStatusLabel();
+          return false;
+        }
+        webGpu.initializing = true;
+        updateGpuStatusLabel();
+        try {
+          const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+          if (!adapter) throw new Error('No GPU adapter');
+          const device = await adapter.requestDevice();
+          device.lost.then(() => {
+            webGpu.active = false;
+            webGpu.ready = false;
+            webGpu.failedReason = 'GPU device lost';
+            gpuCanvasEl.style.display = 'none';
+            updateGpuStatusLabel();
+          });
+
+          const context = gpuCanvasEl.getContext('webgpu');
+          const format = navigator.gpu.getPreferredCanvasFormat();
+          context.configure({ device, format, alphaMode: 'opaque' });
+
+          const bufUsageP = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
+          webGpu.simParamsBuf = device.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+          webGpu.matricesBuf = device.createBuffer({ size: webGpu.matData.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+          webGpu.renderParamsBuf = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+          webGpu.colorsBuf = device.createBuffer({ size: webGpu.colData.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+
+          webGpu.particlesA = device.createBuffer({ size: PC_MAX_PARTICLES * 16, usage: bufUsageP });
+          webGpu.particlesB = device.createBuffer({ size: PC_MAX_PARTICLES * 16, usage: bufUsageP });
+          webGpu.typesBuf = device.createBuffer({ size: PC_MAX_PARTICLES * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+          webGpu.densityA = device.createBuffer({ size: PC_MAX_PARTICLES * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+          webGpu.densityB = device.createBuffer({ size: PC_MAX_PARTICLES * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+          webGpu.gridHeadBuf = device.createBuffer({ size: MAX_GRID_CELLS * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+          webGpu.gridNextBuf = device.createBuffer({ size: PC_MAX_PARTICLES * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+
+          webGpu.clearPipeline = device.createComputePipeline({
+            layout: 'auto',
+            compute: { module: device.createShaderModule({ code: WGSL_CLEAR }), entryPoint: 'main' },
+          });
+          webGpu.buildPipeline = device.createComputePipeline({
+            layout: 'auto',
+            compute: { module: device.createShaderModule({ code: WGSL_BUILD }), entryPoint: 'main' },
+          });
+          webGpu.stepPipeline = device.createComputePipeline({
+            layout: 'auto',
+            compute: { module: device.createShaderModule({ code: WGSL_STEP }), entryPoint: 'main' },
+          });
+          webGpu.renderPipeline = device.createRenderPipeline({
+            layout: 'auto',
+            vertex: { module: device.createShaderModule({ code: WGSL_RENDER }), entryPoint: 'vs_main' },
+            fragment: {
+              module: device.createShaderModule({ code: WGSL_RENDER }),
+              entryPoint: 'fs_main',
+              targets: [{
+                format,
+                blend: {
+                  color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+                  alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+                },
+              }],
+            },
+            primitive: { topology: 'triangle-list' },
+          });
+
+          webGpu.bindClear = device.createBindGroup({
+            layout: webGpu.clearPipeline.getBindGroupLayout(0),
+            entries: [
+              { binding: 0, resource: { buffer: webGpu.simParamsBuf } },
+              { binding: 1, resource: { buffer: webGpu.gridHeadBuf } },
+            ],
+          });
+          webGpu.bindBuildA = device.createBindGroup({
+            layout: webGpu.buildPipeline.getBindGroupLayout(0),
+            entries: [
+              { binding: 0, resource: { buffer: webGpu.simParamsBuf } },
+              { binding: 1, resource: { buffer: webGpu.particlesA } },
+              { binding: 2, resource: { buffer: webGpu.gridHeadBuf } },
+              { binding: 3, resource: { buffer: webGpu.gridNextBuf } },
+            ],
+          });
+          webGpu.bindBuildB = device.createBindGroup({
+            layout: webGpu.buildPipeline.getBindGroupLayout(0),
+            entries: [
+              { binding: 0, resource: { buffer: webGpu.simParamsBuf } },
+              { binding: 1, resource: { buffer: webGpu.particlesB } },
+              { binding: 2, resource: { buffer: webGpu.gridHeadBuf } },
+              { binding: 3, resource: { buffer: webGpu.gridNextBuf } },
+            ],
+          });
+          webGpu.bindStepAtoB = device.createBindGroup({
+            layout: webGpu.stepPipeline.getBindGroupLayout(0),
+            entries: [
+              { binding: 0, resource: { buffer: webGpu.simParamsBuf } },
+              { binding: 1, resource: { buffer: webGpu.matricesBuf } },
+              { binding: 2, resource: { buffer: webGpu.particlesA } },
+              { binding: 3, resource: { buffer: webGpu.particlesB } },
+              { binding: 4, resource: { buffer: webGpu.typesBuf } },
+              { binding: 5, resource: { buffer: webGpu.densityA } },
+              { binding: 6, resource: { buffer: webGpu.densityB } },
+              { binding: 7, resource: { buffer: webGpu.gridHeadBuf } },
+              { binding: 8, resource: { buffer: webGpu.gridNextBuf } },
+            ],
+          });
+          webGpu.bindStepBtoA = device.createBindGroup({
+            layout: webGpu.stepPipeline.getBindGroupLayout(0),
+            entries: [
+              { binding: 0, resource: { buffer: webGpu.simParamsBuf } },
+              { binding: 1, resource: { buffer: webGpu.matricesBuf } },
+              { binding: 2, resource: { buffer: webGpu.particlesB } },
+              { binding: 3, resource: { buffer: webGpu.particlesA } },
+              { binding: 4, resource: { buffer: webGpu.typesBuf } },
+              { binding: 5, resource: { buffer: webGpu.densityB } },
+              { binding: 6, resource: { buffer: webGpu.densityA } },
+              { binding: 7, resource: { buffer: webGpu.gridHeadBuf } },
+              { binding: 8, resource: { buffer: webGpu.gridNextBuf } },
+            ],
+          });
+          webGpu.bindRenderA = device.createBindGroup({
+            layout: webGpu.renderPipeline.getBindGroupLayout(0),
+            entries: [
+              { binding: 0, resource: { buffer: webGpu.renderParamsBuf } },
+              { binding: 1, resource: { buffer: webGpu.colorsBuf } },
+              { binding: 2, resource: { buffer: webGpu.particlesA } },
+              { binding: 3, resource: { buffer: webGpu.typesBuf } },
+            ],
+          });
+          webGpu.bindRenderB = device.createBindGroup({
+            layout: webGpu.renderPipeline.getBindGroupLayout(0),
+            entries: [
+              { binding: 0, resource: { buffer: webGpu.renderParamsBuf } },
+              { binding: 1, resource: { buffer: webGpu.colorsBuf } },
+              { binding: 2, resource: { buffer: webGpu.particlesB } },
+              { binding: 3, resource: { buffer: webGpu.typesBuf } },
+            ],
+          });
+
+          webGpu.device = device;
+          webGpu.context = context;
+          webGpu.format = format;
+          webGpu.ready = true;
+          webGpu.dirtyFull = true;
+          webGpu.pingPong = 0;
+          gpuResizeCanvas(canvas.width, canvas.height);
+          webGpu.active = state.pcModeEnabled;
+          gpuCanvasEl.style.display = webGpu.active ? 'block' : 'none';
+        } catch (err) {
+          webGpu.failedReason = err && err.message ? err.message.slice(0, 48) : 'init error';
+          webGpu.active = false;
+          gpuCanvasEl.style.display = 'none';
+        } finally {
+          webGpu.initializing = false;
+          updateGpuStatusLabel();
+        }
+        return webGpu.active;
+      }
+
+      function uploadParticlesRangeToGpu(startIdx, endIdx) {
+        const count = endIdx - startIdx;
+        if (count <= 0) return;
+        const pv = new Float32Array(count * 4);
+        const tp = new Uint32Array(count);
+        for (let k = 0; k < count; k++) {
+          const i = startIdx + k;
+          const o = k * 4;
+          pv[o] = posX[i];
+          pv[o + 1] = posY[i];
+          pv[o + 2] = velX[i];
+          pv[o + 3] = velY[i];
+          tp[k] = types[i];
+        }
+        const targetBuf = webGpu.pingPong === 0 ? webGpu.particlesA : webGpu.particlesB;
+        webGpu.device.queue.writeBuffer(targetBuf, startIdx * 16, pv);
+        webGpu.device.queue.writeBuffer(webGpu.typesBuf, startIdx * 4, tp);
+      }
+
+      function stepAndRenderWebGpu(dtSeconds, doStep) {
+        const dev = webGpu.device;
+        const n = state.particleCount;
+        if (!dev || n <= 0) return;
+
+        if (webGpu.dirtyFull) {
+          webGpu.pingPong = 0;
+          uploadParticlesRangeToGpu(0, n);
+          const zeros = new Int32Array(n);
+          dev.queue.writeBuffer(webGpu.densityA, 0, zeros);
+          dev.queue.writeBuffer(webGpu.densityB, 0, zeros);
+          webGpu.dirtyFull = false;
+          webGpu.pendingSlice = null;
+        } else if (webGpu.pendingSlice) {
+          const [s0, s1] = webGpu.pendingSlice;
+          uploadParticlesRangeToGpu(s0, Math.min(s1, n));
+          webGpu.pendingSlice = null;
+        }
+
+        // Pack 8x8 matrices into uniform buffer
+        webGpu.matData.set(matrix, 0);
+        webGpu.matData.set(maxRadiusMatrix, 64);
+        webGpu.matData.set(minRadiusMatrix, 128);
+        dev.queue.writeBuffer(webGpu.matricesBuf, 0, webGpu.matData);
+
+        // Pack species colors
+        for (let s = 0; s < MAX_SPECIES; s++) {
+          const clean = (speciesColors[s] || '#FFFFFF').replace('#', '');
+          webGpu.colData[s * 4] = (parseInt(clean.slice(0, 2), 16) || 255) / 255;
+          webGpu.colData[s * 4 + 1] = (parseInt(clean.slice(2, 4), 16) || 255) / 255;
+          webGpu.colData[s * 4 + 2] = (parseInt(clean.slice(4, 6), 16) || 255) / 255;
+          webGpu.colData[s * 4 + 3] = 1;
+        }
+        dev.queue.writeBuffer(webGpu.colorsBuf, 0, webGpu.colData);
+
+        const sCount = state.speciesCount;
+        const baseRMax = Math.min(300, Math.max(25, state.rMax));
+        let rMax = baseRMax;
+        for (let i = 0; i < sCount; i++) {
+          for (let j = 0; j < sCount; j++) {
+            const pR = maxRadiusMatrix[i * MAX_SPECIES + j];
+            if (pR > rMax) rMax = pR;
+          }
+        }
+        rMax = Math.min(300, Math.max(25, rMax));
+        const w = state.worldW, h = state.worldH;
+        const minCell = Math.max(rMax, Math.sqrt((w * h) / MAX_GRID_CELLS));
+        const cols = Math.max(1, Math.floor(w / minCell));
+        const rows = Math.max(1, Math.floor(h / minCell));
+        const totalCells = Math.min(MAX_GRID_CELLS, cols * rows);
+        const rawDt = Math.min(0.033, Math.max(0.001, dtSeconds)) * state.timeScale;
+        const subSteps = rawDt > 0.022 ? 2 : 1;
+        const subDt = rawDt / subSteps;
+        const crowdRadius = Math.max(10, baseRMax * state.crowdRadiusFactor);
+        const viewScale = effectiveBrushScale();
+        touch.radius = effectiveTouchRadiusWorld();
+        const tStrengthScale = Math.min(MAX_WORLD_SCALE_PC, Math.max(0.15, viewScale));
+        let toolCode = 0;
+        if (touch.active) {
+          if (state.activeTool === 'ATTRACT') toolCode = 1;
+          else if (state.activeTool === 'REPEL') toolCode = 2;
+          else if (state.activeTool === 'VORTEX') toolCode = 3;
+        }
+
+        const f32 = webGpu.simF32;
+        const u32 = webGpu.simU32;
+        f32[0] = w; f32[1] = h; f32[2] = w * 0.5; f32[3] = h * 0.5;
+        f32[4] = baseRMax; f32[5] = rMax; f32[6] = state.forceFactor * baseRMax;
+        f32[7] = Math.pow(0.5, subDt / Math.max(0.002, state.frictionHalfLife));
+        f32[8] = subDt; f32[9] = cols / w; f32[10] = rows / h; f32[11] = state.particleRadius;
+        f32[12] = crowdRadius * crowdRadius; f32[13] = 1 / crowdRadius;
+        f32[14] = 1 / Math.max(1, state.crowdThreshold); f32[15] = state.crowdStrength;
+        f32[16] = touch.worldX; f32[17] = touch.worldY; f32[18] = touch.radius; f32[19] = 2400 * tStrengthScale;
+        u32[20] = n; u32[21] = cols; u32[22] = rows; u32[23] = totalCells;
+        u32[24] = state.boundaryMode === 'WRAP' ? 1 : 0;
+        u32[25] = state.crowdRepulsionEnabled ? 1 : 0;
+        u32[26] = Math.max(1, state.crowdThreshold);
+        u32[27] = toolCode;
+        u32[28] = n > HIGH_COUNT_THRESHOLD ? HIGH_COUNT_NEIGHBOR_CAP : 256;
+        u32[29] = sCount;
+        const stepShiftX = doStep ? (webGpu.pendingShiftX || 0) / subSteps : 0;
+        const stepShiftY = doStep ? (webGpu.pendingShiftY || 0) / subSteps : 0;
+        f32[30] = stepShiftX;
+        f32[31] = stepShiftY;
+        if (doStep) {
+          webGpu.pendingShiftX = 0;
+          webGpu.pendingShiftY = 0;
+        }
+        dev.queue.writeBuffer(webGpu.simParamsBuf, 0, webGpu.simData);
+
+        const cw = gpuCanvasEl.width, ch = gpuCanvasEl.height;
+        const baseScale = cw / w;
+        const dprRender = Math.min(window.devicePixelRatio || 1, 2);
+        const refScale = baseScale * Math.min(MAX_WORLD_SCALE_PC, Math.max(0.5, state.worldScale));
+        const minWorldR = (0.9 * dprRender) / Math.max(0.005, baseScale * state.cameraZoom);
+        const worldR = Math.max(minWorldR, (state.particleRadius * dprRender) / Math.max(0.01, refScale));
+
+        webGpu.renData[0] = cw; webGpu.renData[1] = ch; webGpu.renData[2] = baseScale; webGpu.renData[3] = state.cameraZoom;
+        webGpu.renData[4] = state.cameraPanX; webGpu.renData[5] = state.cameraPanY;
+        webGpu.renData[6] = worldR; webGpu.renData[7] = state.glowEnabled && n <= 30000 ? 1 : 0;
+        webGpu.renData[8] = w; webGpu.renData[9] = h;
+        dev.queue.writeBuffer(webGpu.renderParamsBuf, 0, webGpu.renData);
+
+        const encoder = dev.createCommandEncoder();
+        if (doStep) {
+          for (let st = 0; st < subSteps; st++) {
+            const pClear = encoder.beginComputePass();
+            pClear.setPipeline(webGpu.clearPipeline);
+            pClear.setBindGroup(0, webGpu.bindClear);
+            pClear.dispatchWorkgroups(Math.ceil(totalCells / 256));
+            pClear.end();
+
+            const pBuild = encoder.beginComputePass();
+            pBuild.setPipeline(webGpu.buildPipeline);
+            pBuild.setBindGroup(0, webGpu.pingPong === 0 ? webGpu.bindBuildA : webGpu.bindBuildB);
+            pBuild.dispatchWorkgroups(Math.ceil(n / 256));
+            pBuild.end();
+
+            const pStep = encoder.beginComputePass();
+            pStep.setPipeline(webGpu.stepPipeline);
+            pStep.setBindGroup(0, webGpu.pingPong === 0 ? webGpu.bindStepAtoB : webGpu.bindStepBtoA);
+            pStep.dispatchWorkgroups(Math.ceil(n / 128));
+            pStep.end();
+
+            webGpu.pingPong ^= 1;
+          }
+        }
+
+        const texView = webGpu.context.getCurrentTexture().createView();
+        const rPass = encoder.beginRenderPass({
+          colorAttachments: [{
+            view: texView,
+            clearValue: { r: 6 / 255, g: 10 / 255, b: 20 / 255, a: 1 },
+            loadOp: 'clear',
+            storeOp: 'store',
+          }],
+        });
+        rPass.setPipeline(webGpu.renderPipeline);
+        rPass.setBindGroup(0, webGpu.pingPong === 0 ? webGpu.bindRenderA : webGpu.bindRenderB);
+        rPass.draw(6, n, 0, 0);
+        rPass.end();
+
+        dev.queue.submit([encoder.finish()]);
+      }
+
+      function renderOverlayOnly() {
+        const cw = canvas.width;
+        const ch = canvas.height;
+        const baseScale = cw / state.worldW;
+        const cx = cw * 0.5;
+        const cy = ch * 0.5;
+        const sCount = state.speciesCount;
+        ctx.clearRect(0, 0, cw, ch);
+        if (state.boundaryMode === 'BOUNCE' || state.cameraZoom !== 1 || state.cameraPanX !== 0 || state.cameraPanY !== 0) {
+          ctx.save();
+          ctx.translate(cx + state.cameraPanX, cy + state.cameraPanY);
+          ctx.scale(state.cameraZoom, state.cameraZoom);
+          ctx.translate(-cx, -cy);
+          ctx.scale(baseScale, baseScale);
+          ctx.strokeStyle = 'rgba(34, 51, 84, 0.75)';
+          ctx.lineWidth = 2 / baseScale;
+          ctx.strokeRect(0, 0, state.worldW, state.worldH);
+          ctx.restore();
+        }
+        const showBrushPreview = state.brushSettingsOpen && !state.activeSheet && state.showHud;
+        if ((touch.active || showBrushPreview) && state.activeTool !== 'PAN_ZOOM') {
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          let ringColor;
+          if (state.activeTool === 'ATTRACT') ringColor = '34,211,238';
+          else if (state.activeTool === 'REPEL') ringColor = '251,113,133';
+          else if (state.activeTool === 'SPAWN') {
+            const fixedSp = state.spawnSpeciesIndex >= 0 && state.spawnSpeciesIndex < sCount ? state.spawnSpeciesIndex : -1;
+            ringColor = fixedSp >= 0 ? hexToRgbTriplet(speciesColors[fixedSp]) : '52,211,153';
+          } else ringColor = '251,191,36';
+          const safeBrushR = Math.min(360, Math.max(30, state.brushRadius));
+          const previewViewScale = effectiveBrushScale();
+          const worldRPreview = state.activeTool === 'SPAWN'
+            ? (safeBrushR * 0.35) * previewViewScale
+            : safeBrushR * previewViewScale;
+          const rad = Math.max(10 * dpr, worldRPreview * baseScale * state.cameraZoom);
+          const rx = touch.active ? touch.screenX * dpr : cw * 0.5;
+          const ry = touch.active ? touch.screenY * dpr : ch * 0.5;
+          ctx.save();
+          ctx.fillStyle = `rgba(${ringColor},${touch.active ? '0.10' : '0.07'})`;
+          ctx.strokeStyle = `rgba(${ringColor},${touch.active ? '0.70' : '0.55'})`;
+          ctx.lineWidth = 2 * dpr;
+          if (!touch.active) ctx.setLineDash([7 * dpr, 5 * dpr]);
+          ctx.beginPath();
+          ctx.arc(rx, ry, rad, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
       }
 
       function render() {
@@ -2918,8 +3679,10 @@
             : Math.round(raw / 50) * 50;
         const next = Math.min(cap, Math.max(100, snapped));
         ensureCapacity(next);
-        if (next > state.particleCount) {
-          for (let i = state.particleCount; i < next; i++) spawnSingleParticle(i, state.spawnPattern, state.speciesCount);
+        const prevCount = state.particleCount;
+        if (next > prevCount) {
+          for (let i = prevCount; i < next; i++) spawnSingleParticle(i, state.spawnPattern, state.speciesCount);
+          if (typeof gpuQueueSliceUpload === 'function') gpuQueueSliceUpload(prevCount, next);
         }
         state.particleCount = next;
         syncControlsFromState();
@@ -2945,7 +3708,12 @@
           if (state.worldScale > MAX_WORLD_SCALE_STANDARD) state.worldScale = MAX_WORLD_SCALE_STANDARD;
           if (state.cameraZoom < 0.5) state.cameraZoom = 0.5;
           if (state.cameraZoom > 6.0) state.cameraZoom = 6.0;
+          webGpu.active = false;
+          gpuCanvasEl.style.display = 'none';
           shrinkCapacityIfIdle();
+          updateGpuStatusLabel();
+        } else {
+          initWebGpuIfNeeded();
         }
         resizeCanvas(false);
         syncControlsFromState();
@@ -2989,6 +3757,7 @@
           state.selectedCol = Math.min(state.selectedCol, next - 1);
           state.selectedColorSpecies = Math.min(state.selectedColorSpecies, next - 1);
           if (state.spawnSpeciesIndex >= next) state.spawnSpeciesIndex = -1;
+          if (typeof gpuUploadTypesOnly === 'function') gpuUploadTypesOnly();
           refreshSpeciesDots();
           syncControlsFromState();
           renderBrushEditor();
@@ -3504,23 +4273,38 @@
           spawnParticlesAt(touch.worldX, touch.worldY, 4);
           lastSpawnTime = now;
         }
-        if (state.isPlaying) {
-          stepPhysics(dt);
-          frameCount++;
-          if (now - fpsWindowStart >= 500) {
-            currentFps = Math.round((frameCount * 1000) / (now - fpsWindowStart));
-            fpsWindowStart = now;
-            frameCount = 0;
+        if (webGpu.active && webGpu.ready) {
+          stepAndRenderWebGpu(dt, state.isPlaying);
+          if (state.isPlaying) {
+            frameCount++;
+            if (now - fpsWindowStart >= 500) {
+              currentFps = Math.round((frameCount * 1000) / (now - fpsWindowStart));
+              fpsWindowStart = now;
+              frameCount = 0;
+            }
           }
+          renderOverlayOnly();
+        } else {
+          if (state.isPlaying) {
+            stepPhysics(dt);
+            frameCount++;
+            if (now - fpsWindowStart >= 500) {
+              currentFps = Math.round((frameCount * 1000) / (now - fpsWindowStart));
+              fpsWindowStart = now;
+              frameCount = 0;
+            }
+          }
+          render();
         }
         const formattedCount = state.particleCount.toLocaleString();
+        const modeTag = webGpu.active ? ' • GPU' : '';
         telemetryText.textContent = state.isPlaying
-          ? `${currentFps} FPS • ${formattedCount}`
-          : `PAUSED • ${formattedCount}`;
-        render();
+          ? `${currentFps} FPS • ${formattedCount}${modeTag}`
+          : `PAUSED • ${formattedCount}${modeTag}`;
         requestAnimationFrame(loop);
       }
 
+      updateGpuStatusLabel();
       requestAnimationFrame(loop);
     })();
   </script>

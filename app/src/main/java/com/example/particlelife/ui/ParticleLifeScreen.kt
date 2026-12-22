@@ -63,6 +63,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,10 +79,13 @@ import com.example.R
 import com.example.particlelife.model.ActiveSheet
 import com.example.particlelife.model.ParticleLifeUiState
 import com.example.particlelife.model.TouchTool
+import androidx.compose.ui.platform.LocalContext
+import com.example.particlelife.ui.components.GpuParticleSurface
 import com.example.particlelife.ui.components.MatrixEditorSheet
 import com.example.particlelife.ui.components.ParticleCanvas
 import com.example.particlelife.ui.components.PhysicsControlSheet
 import com.example.particlelife.ui.components.PresetsSheet
+import com.example.particlelife.ui.components.isGles31Supported
 import com.example.ui.theme.LabAmber
 import com.example.ui.theme.LabCoral
 import com.example.ui.theme.LabCyan
@@ -118,7 +122,30 @@ fun ParticleLifeApp(
         val maxPanelHeight = (maxHeight * 0.58f).coerceAtMost((maxHeight - 172.dp).coerceAtLeast(210.dp))
         val landscapeBottomClearance = if (isCompactHeight) 74.dp else 86.dp
 
-        // Full-bleed high-FPS simulation canvas
+        val context = LocalContext.current
+        val gles31Supported = remember(context) { isGles31Supported(context) }
+        val useGpu = state.config.pcModeEnabled && gles31Supported && !state.gpuStatusNote.contains("fail", ignoreCase = true)
+
+        if (useGpu) {
+            GpuParticleSurface(
+                engine = viewModel.engine,
+                config = state.config,
+                speciesColors = state.speciesColors,
+                matrix = state.matrix,
+                maxRadiusMatrix = state.maxRadiusMatrix,
+                minRadiusMatrix = state.minRadiusMatrix,
+                isPlaying = state.isPlaying,
+                activeTool = state.activeTool,
+                cameraZoom = state.cameraZoom,
+                cameraPanX = state.cameraPanX,
+                cameraPanY = state.cameraPanY,
+                syncVersion = state.gpuSyncVersion,
+                onGpuStatus = viewModel::updateGpuStatus,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        // Full-bleed simulation canvas (transparent gesture/ring overlay when GPU compute is active)
         ParticleCanvas(
             engine = viewModel.engine,
             config = state.config,
@@ -129,6 +156,7 @@ fun ParticleLifeApp(
             cameraPanX = state.cameraPanX,
             cameraPanY = state.cameraPanY,
             showBrushPreview = state.brushSettingsOpen && !sheetOpen,
+            transparentOverlay = useGpu && state.gpuActive,
             onWorldSizeChanged = viewModel::onWorldSizeChanged,
             onTouchPointer = viewModel::updateTouchPointer,
             onSpawnAt = { wx, wy -> viewModel.spawnParticlesAt(wx, wy, 10) },
@@ -168,6 +196,7 @@ fun ParticleLifeApp(
                         speciesCount = state.config.speciesCount,
                         speciesColors = state.speciesColors,
                         isPlaying = state.isPlaying,
+                        gpuActive = state.gpuActive,
                     )
                     Column(
                         verticalArrangement = Arrangement.spacedBy(1.dp),
@@ -434,6 +463,7 @@ private fun ActiveSheetContent(
             onCrowdRadiusFactorChange = viewModel::setCrowdRadiusFactor,
             onWorldScaleChange = viewModel::setWorldScale,
             onPcModeChange = viewModel::setPcModeEnabled,
+            gpuStatusNote = state.gpuStatusNote,
             onClose = viewModel::closeSheet,
         )
         ActiveSheet.PRESETS -> PresetsSheet(
@@ -821,7 +851,10 @@ private fun TelemetryPill(
     speciesCount: Int,
     speciesColors: List<Color>,
     isPlaying: Boolean,
+    gpuActive: Boolean = false,
 ) {
+    val formattedCount = String.format(Locale.US, "%,d", particleCount)
+    val suffix = if (gpuActive) " • GPU" else ""
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(18.dp))
@@ -843,7 +876,7 @@ private fun TelemetryPill(
             }
         }
         Text(
-            text = if (isPlaying) "$fps FPS • $particleCount" else "PAUSED • $particleCount",
+            text = if (isPlaying) "$fps FPS • $formattedCount$suffix" else "PAUSED • $formattedCount$suffix",
             style = MaterialTheme.typography.labelMedium,
             color = if (isPlaying) LabTextPrimary else LabAmber,
         )

@@ -102,6 +102,7 @@ fun PhysicsControlSheet(
     onCrowdRadiusFactorChange: (Float) -> Unit,
     onWorldScaleChange: (Float) -> Unit,
     onPcModeChange: (Boolean) -> Unit,
+    gpuStatusNote: String = "",
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -266,6 +267,13 @@ fun PhysicsControlSheet(
                         style = MaterialTheme.typography.bodySmall,
                         color = if (config.pcModeEnabled) LabAmber.copy(alpha = 0.85f) else LabTextSecondary,
                     )
+                    if (gpuStatusNote.isNotEmpty()) {
+                        Text(
+                            text = "GPU: $gpuStatusNote",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (gpuStatusNote.contains("Active")) LabEmerald else LabCyan,
+                        )
+                    }
                 }
                 Switch(
                     checked = config.pcModeEnabled,

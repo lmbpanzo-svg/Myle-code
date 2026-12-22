@@ -892,6 +892,22 @@ class ParticleEngine(
         posX[index] to posY[index]
     }
 
+    fun getWorldDimensions(): Pair<Float, Float> = synchronized(this) {
+        worldW to worldH
+    }
+
+    fun exportStateForGpu(outPosVel: FloatArray, outTypes: IntArray, requestedCount: Int) = synchronized(this) {
+        val count = requestedCount.coerceIn(0, particleCount).coerceAtMost(outTypes.size)
+        for (i in 0 until count) {
+            val o = i * 4
+            outPosVel[o] = posX[i]
+            outPosVel[o + 1] = posY[i]
+            outPosVel[o + 2] = velX[i]
+            outPosVel[o + 3] = velY[i]
+            outTypes[i] = types[i]
+        }
+    }
+
     private fun wrapCoord(value: Float, maxVal: Float): Float {
         val mod = value % maxVal
         return if (mod < 0f) mod + maxVal else mod

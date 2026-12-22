@@ -99,6 +99,7 @@ fun ParticleCanvas(
     cameraPanX: Float,
     cameraPanY: Float,
     showBrushPreview: Boolean = false,
+    transparentOverlay: Boolean = false,
     onWorldSizeChanged: (Float, Float) -> Unit,
     onTouchPointer: (active: Boolean, worldX: Float, worldY: Float) -> Unit,
     onSpawnAt: (worldX: Float, worldY: Float) -> Unit,
@@ -199,7 +200,7 @@ fun ParticleCanvas(
     Canvas(
         modifier = modifier
             .fillMaxSize()
-            .background(ObsidianVoid)
+            .background(if (transparentOverlay) Color.Transparent else ObsidianVoid)
             .onSizeChanged { size ->
                 canvasSize = size
                 if (size.width > 0 && size.height > 0) {
@@ -304,8 +305,8 @@ fun ParticleCanvas(
 
         val native = drawContext.canvas.nativeCanvas
 
-        // Optional motion trails offscreen buffer (skipped in >12k high-count PC mode for framerate)
-        if (latestConfig.trailsEnabled && !highCountMode) {
+        // Optional motion trails offscreen buffer (skipped in >12k high-count PC mode or GPU overlay mode)
+        if (latestConfig.trailsEnabled && !highCountMode && !transparentOverlay) {
             val trailCanvas = trailHolder.ensure(canvasW.roundToInt(), canvasH.roundToInt())
             val bmp = trailHolder.bitmap
             if (trailCanvas != null && bmp != null) {
@@ -372,33 +373,35 @@ fun ParticleCanvas(
             )
         }
 
-        if (latestConfig.glowEnabled && !highCountMode) {
-            for (s in 0 until sCount) {
-                val count = uiSnapshot.speciesCounts[s]
-                if (count > 0) {
-                    native.drawPoints(uiSnapshot.speciesPoints[s], 0, count * 2, glowPaints[s])
+        if (!transparentOverlay) {
+            if (latestConfig.glowEnabled && !highCountMode) {
+                for (s in 0 until sCount) {
+                    val count = uiSnapshot.speciesCounts[s]
+                    if (count > 0) {
+                        native.drawPoints(uiSnapshot.speciesPoints[s], 0, count * 2, glowPaints[s])
+                    }
                 }
             }
-        }
 
-        val prevStroke = corePaints[0].strokeWidth
-        if (highCountMode) {
-            val crispStroke = (radiusWorld * 1.6f).coerceIn(1.0f, 12.0f)
-            for (s in 0 until sCount) {
-                corePaints[s].strokeWidth = crispStroke
-                val count = uiSnapshot.speciesCounts[s]
-                if (count > 0) {
-                    native.drawPoints(uiSnapshot.speciesPoints[s], 0, count * 2, corePaints[s])
+            val prevStroke = corePaints[0].strokeWidth
+            if (highCountMode) {
+                val crispStroke = (radiusWorld * 1.6f).coerceIn(1.0f, 12.0f)
+                for (s in 0 until sCount) {
+                    corePaints[s].strokeWidth = crispStroke
+                    val count = uiSnapshot.speciesCounts[s]
+                    if (count > 0) {
+                        native.drawPoints(uiSnapshot.speciesPoints[s], 0, count * 2, corePaints[s])
+                    }
                 }
-            }
-            for (s in 0 until sCount) {
-                corePaints[s].strokeWidth = prevStroke
-            }
-        } else {
-            for (s in 0 until sCount) {
-                val count = uiSnapshot.speciesCounts[s]
-                if (count > 0) {
-                    native.drawPoints(uiSnapshot.speciesPoints[s], 0, count * 2, corePaints[s])
+                for (s in 0 until sCount) {
+                    corePaints[s].strokeWidth = prevStroke
+                }
+            } else {
+                for (s in 0 until sCount) {
+                    val count = uiSnapshot.speciesCounts[s]
+                    if (count > 0) {
+                        native.drawPoints(uiSnapshot.speciesPoints[s], 0, count * 2, corePaints[s])
+                    }
                 }
             }
         }

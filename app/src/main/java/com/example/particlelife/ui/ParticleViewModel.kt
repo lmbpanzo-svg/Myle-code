@@ -68,13 +68,17 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
                     val newCount = engine.spawnParticlesAt(engine.touchWorldX, engine.touchWorldY, 4)
                     _uiState.update { state ->
                         if (state.config.particleCount != newCount) {
-                            state.copy(config = state.config.copy(particleCount = newCount))
+                            state.copy(
+                                config = state.config.copy(particleCount = newCount),
+                                gpuSyncVersion = state.gpuSyncVersion + 1L,
+                            )
                         } else state
                     }
                 }
 
-                val playing = _uiState.value.isPlaying
-                if (!playing) {
+                val curState = _uiState.value
+                val playing = curState.isPlaying
+                if (!playing || curState.gpuActive) {
                     delay(40L)
                     lastTimeNs = System.nanoTime()
                     fpsWindowStartNs = lastTimeNs
@@ -212,7 +216,10 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
         val newCount = engine.spawnParticlesAt(worldX, worldY, burstCount)
         _uiState.update { state ->
             if (state.config.particleCount != newCount) {
-                state.copy(config = state.config.copy(particleCount = newCount))
+                state.copy(
+                    config = state.config.copy(particleCount = newCount),
+                    gpuSyncVersion = state.gpuSyncVersion + 1L,
+                )
             } else state
         }
     }
@@ -242,6 +249,17 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
     fun respawnParticles(pattern: SpawnPattern = _uiState.value.config.spawnPattern) {
         updateConfig { it.copy(spawnPattern = pattern) }
         engine.respawnParticles(pattern)
+        _uiState.update { it.copy(gpuSyncVersion = it.gpuSyncVersion + 1L) }
+    }
+
+    fun updateGpuStatus(active: Boolean, fps: Int, note: String) {
+        _uiState.update { state ->
+            state.copy(
+                gpuActive = active,
+                fps = if (active && fps > 0) fps else state.fps,
+                gpuStatusNote = note,
+            )
+        }
     }
 
     fun applyPreset(preset: MatrixPreset) {
@@ -294,6 +312,7 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
                 speciesColors = nextColors,
                 activePresetId = preset.id,
                 selectedCellRow = 0,
+                gpuSyncVersion = it.gpuSyncVersion + 1L,
                 selectedCellCol = 1.coerceAtMost(preset.speciesCount - 1),
             )
         }
@@ -663,6 +682,7 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
                 selectedCellRow = it.selectedCellRow.coerceAtMost(clamped - 1),
                 selectedCellCol = it.selectedCellCol.coerceAtMost(clamped - 1),
                 activePresetId = null,
+                gpuSyncVersion = it.gpuSyncVersion + 1L,
             )
         }
     }
@@ -676,6 +696,7 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
             else -> (count / 50) * 50
         }.coerceIn(100, maxParticles)
         updateConfig { it.copy(particleCount = snapped) }
+        _uiState.update { it.copy(gpuSyncVersion = it.gpuSyncVersion + 1L) }
     }
 
     fun setPcModeEnabled(enabled: Boolean) {
@@ -707,6 +728,9 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
             it.copy(
                 config = nextConfig,
                 cameraZoom = clampedZoom,
+                gpuActive = if (enabled) it.gpuActive else false,
+                gpuStatusNote = if (enabled) it.gpuStatusNote else "",
+                gpuSyncVersion = it.gpuSyncVersion + 1L,
             )
         }
     }
