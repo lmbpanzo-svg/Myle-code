@@ -84,7 +84,7 @@ void main() {
 """
 
 private const val GLSL_STEP = """#version 310 es
-layout(local_size_x = 128) in;
+layout(local_size_x = 64) in;
 layout(std430, binding = 0) readonly buffer ParticlesIn { vec4 particlesIn[]; };
 layout(std430, binding = 1) writeonly buffer ParticlesOut { vec4 particlesOut[]; };
 layout(std430, binding = 2) readonly buffer Types { int types[]; };
@@ -92,10 +92,17 @@ layout(std430, binding = 3) readonly buffer DensityIn { int densityIn[]; };
 layout(std430, binding = 4) writeonly buffer DensityOut { int densityOut[]; };
 layout(std430, binding = 5) readonly buffer GridHead { int gridHead[]; };
 layout(std430, binding = 6) readonly buffer GridNext { int gridNext[]; };
-
-uniform float uForceMat[64];
-uniform float uMaxRMat[64];
-uniform float uMinRMat[64];
+layout(std140, binding = 0) uniform Matrices {
+    vec4 uForceMat[16];
+    vec4 uMaxRMat[16];
+    vec4 uMinRMat[16];
+};
+float pickComp(vec4 v, int c) {
+    if (c == 0) return v.x;
+    if (c == 1) return v.y;
+    if (c == 2) return v.z;
+    return v.w;
+}
 uniform int uCount;
 uniform int uCols;
 uniform int uRows;
@@ -181,19 +188,21 @@ void main() {
                     }
                     float dSq = dx * dx + dy * dy;
                     int pairIdx = tOff + types[j];
-                    float pairRMax = uMaxRMat[pairIdx];
+                    int mVec = pairIdx >> 2;
+                    int mComp = pairIdx & 3;
+                    float pairRMax = pickComp(uMaxRMat[mVec], mComp);
                     if (dSq < pairRMax * pairRMax) {
                         checked++;
                         if (dSq < uCrowdRadiusSq) localCount++;
                         if (dSq > 1e-4) {
                             float dist = sqrt(dSq);
-                            float pairRMin = clamp(uMinRMat[pairIdx], 4.0, pairRMax * 0.90);
+                            float pairRMin = clamp(pickComp(uMinRMat[mVec], mComp), 4.0, pairRMax * 0.90);
                             float f;
                             if (dist < pairRMin) {
                                 f = dist / pairRMin - 1.0;
                             } else {
                                 float span = max(1.0, pairRMax - pairRMin);
-                                f = uForceMat[pairIdx] * (1.0 - abs(2.0 * dist - pairRMax - pairRMin) / span);
+                                f = pickComp(uForceMat[mVec], mComp) * (1.0 - abs(2.0 * dist - pairRMax - pairRMin) / span);
                             }
                             if (uCrowdOn != 0 && dSq < uCrowdRadiusSq) {
                                 float exI = float(max(0, dI - uCrowdThresh));
@@ -297,12 +306,14 @@ void main() {
     float r = length(c);
     if (r > 1.0) discard;
     if (uGlowOn != 0) {
-        float core = smoothstep(0.48, 0.34, r);
-        float halo = pow(max(0.0, 1.0 - r), 2.2) * 0.28;
+        // Point quad is 2.8x core diameter; keep solid core edge right at r = 1/2.8 (~0.357) to match CPU 1:1
+        float core = smoothstep(0.41, 0.33, r);
+        float halo = (1.0 - smoothstep(0.32, 1.0, r)) * 0.24;
         float a = clamp(core + halo, 0.0, 1.0);
         fragColor = vec4(vColor * a, a);
     } else {
-        float a = smoothstep(1.0, 0.65, r);
+        // Crisp solid disk matching CPU drawPoints diameter 1:1
+        float a = smoothstep(1.0, 0.78, r);
         fragColor = vec4(vColor * a, a);
     }
 }
@@ -337,6 +348,51 @@ private class GpuParticleRenderer(
     private var typesBuf = 0
     private var gridHeadBuf = 0
     private var gridNextBuf = 0
+    private var matricesUbo = 0
+    private var maxPointSizePx = 64f
+
+    // Cached uniform locations (eliminates dozens of JNI lookups every frame)
+    private var uClearTotalCells = -1
+    private var uBuildCount = -1
+    private var uBuildCols = -1
+    private var uBuildRows = -1
+    private var uBuildInvCellW = -1
+    private var uBuildInvCellH = -1
+    private var uStepCount = -1
+    private var uStepCols = -1
+    private var uStepRows = -1
+    private var uStepWrap = -1
+    private var uStepCrowdOn = -1
+    private var uStepCrowdThresh = -1
+    private var uStepMaxNeighbors = -1
+    private var uStepTouchTool = -1
+    private var uStepWorldW = -1
+    private var uStepWorldH = -1
+    private var uStepInvCellW = -1
+    private var uStepInvCellH = -1
+    private var uStepAccelScale = -1
+    private var uStepFriction = -1
+    private var uStepSubDt = -1
+    private var uStepParticleRadius = -1
+    private var uStepCrowdRadiusSq = -1
+    private var uStepInvCrowdRadius = -1
+    private var uStepInvCrowdThresh = -1
+    private var uStepCrowdStrength = -1
+    private var uStepTouchX = -1
+    private var uStepTouchY = -1
+    private var uStepTouchRadius = -1
+    private var uStepTouchStrength = -1
+    private var uStepShiftX = -1
+    private var uStepShiftY = -1
+    private var uRendColors = -1
+    private var uRendCanvasW = -1
+    private var uRendCanvasH = -1
+    private var uRendBaseScale = -1
+    private var uRendCameraZoom = -1
+    private var uRendPanX = -1
+    private var uRendPanY = -1
+    private var uRendPointSizePx = -1
+    private var uRendGlowOn = -1
 
     private var pingPong = 0
     private var lastSyncVersion = -1L
@@ -353,6 +409,9 @@ private class GpuParticleRenderer(
     private val forceArr = FloatArray(64)
     private val maxRArr = FloatArray(64)
     private val minRArr = FloatArray(64)
+    private val matricesPacked = FloatArray(192)
+    private val matricesBuf: FloatBuffer = ByteBuffer.allocateDirect(192 * 4)
+        .order(ByteOrder.nativeOrder()).asFloatBuffer()
     private val colorArr = FloatArray(24)
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -361,13 +420,18 @@ private class GpuParticleRenderer(
             buildProg = compileComputeProgram(GLSL_BUILD)
             stepProg = compileComputeProgram(GLSL_STEP)
             renderProg = compileRenderProgram(GLSL_VERT, GLSL_FRAG)
+            cacheUniformLocations()
+
+            val range = FloatArray(2)
+            GLES31.glGetFloatv(GLES31.GL_ALIASED_POINT_SIZE_RANGE, range, 0)
+            maxPointSizePx = max(16f, range[1])
 
             val vaos = IntArray(1)
             GLES31.glGenVertexArrays(1, vaos, 0)
             vao = vaos[0]
 
-            val bufs = IntArray(7)
-            GLES31.glGenBuffers(7, bufs, 0)
+            val bufs = IntArray(8)
+            GLES31.glGenBuffers(8, bufs, 0)
             particlesBuf[0] = bufs[0]
             particlesBuf[1] = bufs[1]
             densityBuf[0] = bufs[2]
@@ -375,6 +439,7 @@ private class GpuParticleRenderer(
             typesBuf = bufs[4]
             gridHeadBuf = bufs[5]
             gridNextBuf = bufs[6]
+            matricesUbo = bufs[7]
 
             val maxP = ParticleEngine.PC_MAX_PARTICLES
             allocSsbo(particlesBuf[0], maxP * 16)
@@ -384,6 +449,8 @@ private class GpuParticleRenderer(
             allocSsbo(typesBuf, maxP * 4)
             allocSsbo(gridHeadBuf, MAX_GRID_CELLS * 4)
             allocSsbo(gridNextBuf, maxP * 4)
+            GLES31.glBindBuffer(GLES31.GL_UNIFORM_BUFFER, matricesUbo)
+            GLES31.glBufferData(GLES31.GL_UNIFORM_BUFFER, 192 * 4, null, GLES31.GL_DYNAMIC_DRAW)
 
             GLES31.glEnable(GLES31.GL_BLEND)
             GLES31.glBlendFunc(GLES31.GL_ONE, GLES31.GL_ONE_MINUS_SRC_ALPHA)
@@ -402,6 +469,57 @@ private class GpuParticleRenderer(
             initialized = false
             onGpuStatus(false, 0, e.message ?: "GLES 3.1 init failed")
         }
+    }
+
+    private fun cacheUniformLocations() {
+        uClearTotalCells = GLES31.glGetUniformLocation(clearProg, "uTotalCells")
+
+        uBuildCount = GLES31.glGetUniformLocation(buildProg, "uCount")
+        uBuildCols = GLES31.glGetUniformLocation(buildProg, "uCols")
+        uBuildRows = GLES31.glGetUniformLocation(buildProg, "uRows")
+        uBuildInvCellW = GLES31.glGetUniformLocation(buildProg, "uInvCellW")
+        uBuildInvCellH = GLES31.glGetUniformLocation(buildProg, "uInvCellH")
+
+        val matBlock = GLES31.glGetUniformBlockIndex(stepProg, "Matrices")
+        if (matBlock != GLES31.GL_INVALID_INDEX) {
+            GLES31.glUniformBlockBinding(stepProg, matBlock, 0)
+        }
+        uStepCount = GLES31.glGetUniformLocation(stepProg, "uCount")
+        uStepCols = GLES31.glGetUniformLocation(stepProg, "uCols")
+        uStepRows = GLES31.glGetUniformLocation(stepProg, "uRows")
+        uStepWrap = GLES31.glGetUniformLocation(stepProg, "uWrap")
+        uStepCrowdOn = GLES31.glGetUniformLocation(stepProg, "uCrowdOn")
+        uStepCrowdThresh = GLES31.glGetUniformLocation(stepProg, "uCrowdThresh")
+        uStepMaxNeighbors = GLES31.glGetUniformLocation(stepProg, "uMaxNeighbors")
+        uStepTouchTool = GLES31.glGetUniformLocation(stepProg, "uTouchTool")
+        uStepWorldW = GLES31.glGetUniformLocation(stepProg, "uWorldW")
+        uStepWorldH = GLES31.glGetUniformLocation(stepProg, "uWorldH")
+        uStepInvCellW = GLES31.glGetUniformLocation(stepProg, "uInvCellW")
+        uStepInvCellH = GLES31.glGetUniformLocation(stepProg, "uInvCellH")
+        uStepAccelScale = GLES31.glGetUniformLocation(stepProg, "uAccelScale")
+        uStepFriction = GLES31.glGetUniformLocation(stepProg, "uFriction")
+        uStepSubDt = GLES31.glGetUniformLocation(stepProg, "uSubDt")
+        uStepParticleRadius = GLES31.glGetUniformLocation(stepProg, "uParticleRadius")
+        uStepCrowdRadiusSq = GLES31.glGetUniformLocation(stepProg, "uCrowdRadiusSq")
+        uStepInvCrowdRadius = GLES31.glGetUniformLocation(stepProg, "uInvCrowdRadius")
+        uStepInvCrowdThresh = GLES31.glGetUniformLocation(stepProg, "uInvCrowdThresh")
+        uStepCrowdStrength = GLES31.glGetUniformLocation(stepProg, "uCrowdStrength")
+        uStepTouchX = GLES31.glGetUniformLocation(stepProg, "uTouchX")
+        uStepTouchY = GLES31.glGetUniformLocation(stepProg, "uTouchY")
+        uStepTouchRadius = GLES31.glGetUniformLocation(stepProg, "uTouchRadius")
+        uStepTouchStrength = GLES31.glGetUniformLocation(stepProg, "uTouchStrength")
+        uStepShiftX = GLES31.glGetUniformLocation(stepProg, "uShiftX")
+        uStepShiftY = GLES31.glGetUniformLocation(stepProg, "uShiftY")
+
+        uRendColors = GLES31.glGetUniformLocation(renderProg, "uColors")
+        uRendCanvasW = GLES31.glGetUniformLocation(renderProg, "uCanvasW")
+        uRendCanvasH = GLES31.glGetUniformLocation(renderProg, "uCanvasH")
+        uRendBaseScale = GLES31.glGetUniformLocation(renderProg, "uBaseScale")
+        uRendCameraZoom = GLES31.glGetUniformLocation(renderProg, "uCameraZoom")
+        uRendPanX = GLES31.glGetUniformLocation(renderProg, "uPanX")
+        uRendPanY = GLES31.glGetUniformLocation(renderProg, "uPanY")
+        uRendPointSizePx = GLES31.glGetUniformLocation(renderProg, "uPointSizePx")
+        uRendGlowOn = GLES31.glGetUniformLocation(renderProg, "uGlowOn")
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -450,7 +568,7 @@ private class GpuParticleRenderer(
         val playing = getIsPlaying()
         if (playing) {
             val rawDt = dt * cfg.timeScale
-            val subSteps = if (rawDt > 0.022f) 2 else 1
+            val subSteps = if (rawDt > 0.028f && n <= HIGH_COUNT_THRESHOLD) 2 else 1
             val subDt = rawDt / subSteps
             val friction = 0.5f.pow(subDt / cfg.frictionHalfLife.coerceAtLeast(0.002f))
             val crowdRadius = max(10f, cfg.rMax * cfg.crowdRadiusFactor.coerceIn(0.25f, 1.0f))
@@ -465,27 +583,41 @@ private class GpuParticleRenderer(
                     TouchTool.PAN_ZOOM, TouchTool.SPAWN -> 0
                 }
             } else 0
-            val maxNb = if (n > HIGH_COUNT_THRESHOLD) HIGH_COUNT_NEIGHBOR_CAP else 256
+            val maxNb = when {
+                n > HIGH_COUNT_THRESHOLD -> HIGH_COUNT_NEIGHBOR_CAP
+                n > 4_000 -> 96
+                else -> 256
+            }
             val stepShiftX = pendingShiftX / subSteps
             val stepShiftY = pendingShiftY / subSteps
             pendingShiftX = 0f
             pendingShiftY = 0f
 
+            // Upload packed matrices UBO once per frame
+            System.arraycopy(forceArr, 0, matricesPacked, 0, 64)
+            System.arraycopy(maxRArr, 0, matricesPacked, 64, 64)
+            System.arraycopy(minRArr, 0, matricesPacked, 128, 64)
+            matricesBuf.position(0)
+            matricesBuf.put(matricesPacked)
+            matricesBuf.position(0)
+            GLES31.glBindBuffer(GLES31.GL_UNIFORM_BUFFER, matricesUbo)
+            GLES31.glBufferSubData(GLES31.GL_UNIFORM_BUFFER, 0, 192 * 4, matricesBuf)
+
             repeat(subSteps) {
                 // 1. Clear spatial grid heads
                 GLES31.glUseProgram(clearProg)
-                GLES31.glUniform1i(GLES31.glGetUniformLocation(clearProg, "uTotalCells"), totalCells)
+                GLES31.glUniform1i(uClearTotalCells, totalCells)
                 GLES31.glBindBufferBase(GLES31.GL_SHADER_STORAGE_BUFFER, 0, gridHeadBuf)
                 GLES31.glDispatchCompute(ceil(totalCells / 256.0).toInt(), 1, 1)
                 GLES31.glMemoryBarrier(GLES31.GL_SHADER_STORAGE_BARRIER_BIT)
 
                 // 2. Build atomic linked list
                 GLES31.glUseProgram(buildProg)
-                GLES31.glUniform1i(GLES31.glGetUniformLocation(buildProg, "uCount"), n)
-                GLES31.glUniform1i(GLES31.glGetUniformLocation(buildProg, "uCols"), cols)
-                GLES31.glUniform1i(GLES31.glGetUniformLocation(buildProg, "uRows"), rows)
-                GLES31.glUniform1f(GLES31.glGetUniformLocation(buildProg, "uInvCellW"), invCellW)
-                GLES31.glUniform1f(GLES31.glGetUniformLocation(buildProg, "uInvCellH"), invCellH)
+                GLES31.glUniform1i(uBuildCount, n)
+                GLES31.glUniform1i(uBuildCols, cols)
+                GLES31.glUniform1i(uBuildRows, rows)
+                GLES31.glUniform1f(uBuildInvCellW, invCellW)
+                GLES31.glUniform1f(uBuildInvCellH, invCellH)
                 GLES31.glBindBufferBase(GLES31.GL_SHADER_STORAGE_BUFFER, 0, particlesBuf[pingPong])
                 GLES31.glBindBufferBase(GLES31.GL_SHADER_STORAGE_BUFFER, 1, gridHeadBuf)
                 GLES31.glBindBufferBase(GLES31.GL_SHADER_STORAGE_BUFFER, 2, gridNextBuf)
@@ -495,35 +627,33 @@ private class GpuParticleRenderer(
                 // 3. Step forces & integrate
                 val outIdx = pingPong xor 1
                 GLES31.glUseProgram(stepProg)
-                GLES31.glUniform1fv(GLES31.glGetUniformLocation(stepProg, "uForceMat"), 64, forceArr, 0)
-                GLES31.glUniform1fv(GLES31.glGetUniformLocation(stepProg, "uMaxRMat"), 64, maxRArr, 0)
-                GLES31.glUniform1fv(GLES31.glGetUniformLocation(stepProg, "uMinRMat"), 64, minRArr, 0)
-                GLES31.glUniform1i(GLES31.glGetUniformLocation(stepProg, "uCount"), n)
-                GLES31.glUniform1i(GLES31.glGetUniformLocation(stepProg, "uCols"), cols)
-                GLES31.glUniform1i(GLES31.glGetUniformLocation(stepProg, "uRows"), rows)
-                GLES31.glUniform1i(GLES31.glGetUniformLocation(stepProg, "uWrap"), if (cfg.boundaryMode == BoundaryMode.WRAP) 1 else 0)
-                GLES31.glUniform1i(GLES31.glGetUniformLocation(stepProg, "uCrowdOn"), if (cfg.crowdRepulsionEnabled) 1 else 0)
-                GLES31.glUniform1i(GLES31.glGetUniformLocation(stepProg, "uCrowdThresh"), cfg.crowdThreshold)
-                GLES31.glUniform1i(GLES31.glGetUniformLocation(stepProg, "uMaxNeighbors"), maxNb)
-                GLES31.glUniform1i(GLES31.glGetUniformLocation(stepProg, "uTouchTool"), touchCode)
-                GLES31.glUniform1f(GLES31.glGetUniformLocation(stepProg, "uWorldW"), worldW)
-                GLES31.glUniform1f(GLES31.glGetUniformLocation(stepProg, "uWorldH"), worldH)
-                GLES31.glUniform1f(GLES31.glGetUniformLocation(stepProg, "uInvCellW"), invCellW)
-                GLES31.glUniform1f(GLES31.glGetUniformLocation(stepProg, "uInvCellH"), invCellH)
-                GLES31.glUniform1f(GLES31.glGetUniformLocation(stepProg, "uAccelScale"), cfg.forceFactor * cfg.rMax)
-                GLES31.glUniform1f(GLES31.glGetUniformLocation(stepProg, "uFriction"), friction)
-                GLES31.glUniform1f(GLES31.glGetUniformLocation(stepProg, "uSubDt"), subDt)
-                GLES31.glUniform1f(GLES31.glGetUniformLocation(stepProg, "uParticleRadius"), cfg.particleRadius)
-                GLES31.glUniform1f(GLES31.glGetUniformLocation(stepProg, "uCrowdRadiusSq"), crowdRadius * crowdRadius)
-                GLES31.glUniform1f(GLES31.glGetUniformLocation(stepProg, "uInvCrowdRadius"), 1f / crowdRadius)
-                GLES31.glUniform1f(GLES31.glGetUniformLocation(stepProg, "uInvCrowdThresh"), 1f / cfg.crowdThreshold.coerceAtLeast(1))
-                GLES31.glUniform1f(GLES31.glGetUniformLocation(stepProg, "uCrowdStrength"), cfg.crowdStrength)
-                GLES31.glUniform1f(GLES31.glGetUniformLocation(stepProg, "uTouchX"), engine.touchWorldX)
-                GLES31.glUniform1f(GLES31.glGetUniformLocation(stepProg, "uTouchY"), engine.touchWorldY)
-                GLES31.glUniform1f(GLES31.glGetUniformLocation(stepProg, "uTouchRadius"), touchR)
-                GLES31.glUniform1f(GLES31.glGetUniformLocation(stepProg, "uTouchStrength"), 2400f * viewScale.coerceIn(0.15f, ParticleEngine.MAX_WORLD_SCALE_PC))
-                GLES31.glUniform1f(GLES31.glGetUniformLocation(stepProg, "uShiftX"), stepShiftX)
-                GLES31.glUniform1f(GLES31.glGetUniformLocation(stepProg, "uShiftY"), stepShiftY)
+                GLES31.glBindBufferBase(GLES31.GL_UNIFORM_BUFFER, 0, matricesUbo)
+                GLES31.glUniform1i(uStepCount, n)
+                GLES31.glUniform1i(uStepCols, cols)
+                GLES31.glUniform1i(uStepRows, rows)
+                GLES31.glUniform1i(uStepWrap, if (cfg.boundaryMode == BoundaryMode.WRAP) 1 else 0)
+                GLES31.glUniform1i(uStepCrowdOn, if (cfg.crowdRepulsionEnabled) 1 else 0)
+                GLES31.glUniform1i(uStepCrowdThresh, cfg.crowdThreshold)
+                GLES31.glUniform1i(uStepMaxNeighbors, maxNb)
+                GLES31.glUniform1i(uStepTouchTool, touchCode)
+                GLES31.glUniform1f(uStepWorldW, worldW)
+                GLES31.glUniform1f(uStepWorldH, worldH)
+                GLES31.glUniform1f(uStepInvCellW, invCellW)
+                GLES31.glUniform1f(uStepInvCellH, invCellH)
+                GLES31.glUniform1f(uStepAccelScale, cfg.forceFactor * cfg.rMax)
+                GLES31.glUniform1f(uStepFriction, friction)
+                GLES31.glUniform1f(uStepSubDt, subDt)
+                GLES31.glUniform1f(uStepParticleRadius, cfg.particleRadius)
+                GLES31.glUniform1f(uStepCrowdRadiusSq, crowdRadius * crowdRadius)
+                GLES31.glUniform1f(uStepInvCrowdRadius, 1f / crowdRadius)
+                GLES31.glUniform1f(uStepInvCrowdThresh, 1f / cfg.crowdThreshold.coerceAtLeast(1))
+                GLES31.glUniform1f(uStepCrowdStrength, cfg.crowdStrength)
+                GLES31.glUniform1f(uStepTouchX, engine.touchWorldX)
+                GLES31.glUniform1f(uStepTouchY, engine.touchWorldY)
+                GLES31.glUniform1f(uStepTouchRadius, touchR)
+                GLES31.glUniform1f(uStepTouchStrength, 2400f * viewScale.coerceIn(0.15f, ParticleEngine.MAX_WORLD_SCALE_PC))
+                GLES31.glUniform1f(uStepShiftX, stepShiftX)
+                GLES31.glUniform1f(uStepShiftY, stepShiftY)
 
                 GLES31.glBindBufferBase(GLES31.GL_SHADER_STORAGE_BUFFER, 0, particlesBuf[pingPong])
                 GLES31.glBindBufferBase(GLES31.GL_SHADER_STORAGE_BUFFER, 1, particlesBuf[outIdx])
@@ -532,7 +662,7 @@ private class GpuParticleRenderer(
                 GLES31.glBindBufferBase(GLES31.GL_SHADER_STORAGE_BUFFER, 4, densityBuf[outIdx])
                 GLES31.glBindBufferBase(GLES31.GL_SHADER_STORAGE_BUFFER, 5, gridHeadBuf)
                 GLES31.glBindBufferBase(GLES31.GL_SHADER_STORAGE_BUFFER, 6, gridNextBuf)
-                GLES31.glDispatchCompute(ceil(n / 128.0).toInt(), 1, 1)
+                GLES31.glDispatchCompute(ceil(n / 64.0).toInt(), 1, 1)
                 GLES31.glMemoryBarrier(GLES31.GL_SHADER_STORAGE_BARRIER_BIT or GLES31.GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT)
 
                 pingPong = outIdx
@@ -556,19 +686,21 @@ private class GpuParticleRenderer(
         val minRadiusWorld = 0.9f / (baseScale * zoom).coerceAtLeast(0.005f)
         val radiusWorld = (cfg.particleRadius / refScale.coerceAtLeast(0.01f)).coerceAtLeast(minRadiusWorld)
         val glowOn = cfg.glowEnabled && n <= 30_000
-        val pointSizePx = radiusWorld * 2f * baseScale * zoom * (if (glowOn) 2.2f else 1.0f)
+        val coreDiameterPx = radiusWorld * 2f * baseScale * zoom
+        val pointSizePx = (if (glowOn) coreDiameterPx * 2.8f else coreDiameterPx)
+            .coerceIn(if (glowOn) 3.0f else 2.0f, maxPointSizePx)
 
         GLES31.glClear(GLES31.GL_COLOR_BUFFER_BIT)
         GLES31.glUseProgram(renderProg)
-        GLES31.glUniform3fv(GLES31.glGetUniformLocation(renderProg, "uColors"), 8, colorArr, 0)
-        GLES31.glUniform1f(GLES31.glGetUniformLocation(renderProg, "uCanvasW"), cw)
-        GLES31.glUniform1f(GLES31.glGetUniformLocation(renderProg, "uCanvasH"), ch)
-        GLES31.glUniform1f(GLES31.glGetUniformLocation(renderProg, "uBaseScale"), baseScale)
-        GLES31.glUniform1f(GLES31.glGetUniformLocation(renderProg, "uCameraZoom"), zoom)
-        GLES31.glUniform1f(GLES31.glGetUniformLocation(renderProg, "uPanX"), getCameraPanX())
-        GLES31.glUniform1f(GLES31.glGetUniformLocation(renderProg, "uPanY"), getCameraPanY())
-        GLES31.glUniform1f(GLES31.glGetUniformLocation(renderProg, "uPointSizePx"), pointSizePx)
-        GLES31.glUniform1i(GLES31.glGetUniformLocation(renderProg, "uGlowOn"), if (glowOn) 1 else 0)
+        GLES31.glUniform3fv(uRendColors, 8, colorArr, 0)
+        GLES31.glUniform1f(uRendCanvasW, cw)
+        GLES31.glUniform1f(uRendCanvasH, ch)
+        GLES31.glUniform1f(uRendBaseScale, baseScale)
+        GLES31.glUniform1f(uRendCameraZoom, zoom)
+        GLES31.glUniform1f(uRendPanX, getCameraPanX())
+        GLES31.glUniform1f(uRendPanY, getCameraPanY())
+        GLES31.glUniform1f(uRendPointSizePx, pointSizePx)
+        GLES31.glUniform1i(uRendGlowOn, if (glowOn) 1 else 0)
         GLES31.glBindVertexArray(vao)
         GLES31.glBindBufferBase(GLES31.GL_SHADER_STORAGE_BUFFER, 0, particlesBuf[pingPong])
         GLES31.glBindBufferBase(GLES31.GL_SHADER_STORAGE_BUFFER, 1, typesBuf)

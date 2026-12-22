@@ -275,14 +275,19 @@ fun ParticleCanvas(
         @Suppress("UNUSED_VARIABLE")
         val tick = drawTick
 
-        engine.copyLatestSnapshot(uiSnapshot)
+        if (!transparentOverlay) {
+            engine.copyLatestSnapshot(uiSnapshot)
+        }
 
         val canvasW = size.width
         val canvasH = size.height
         if (canvasW <= 0f || canvasH <= 0f) return@Canvas
 
-        val worldW = uiSnapshot.worldWidth.coerceAtLeast(1f)
-        val worldH = uiSnapshot.worldHeight.coerceAtLeast(1f)
+        val (worldW, worldH) = if (transparentOverlay) {
+            engine.getWorldDimensions().let { (w, h) -> w.coerceAtLeast(1f) to h.coerceAtLeast(1f) }
+        } else {
+            uiSnapshot.worldWidth.coerceAtLeast(1f) to uiSnapshot.worldHeight.coerceAtLeast(1f)
+        }
         val baseScale = canvasW / worldW
         val cx = canvasW * 0.5f
         val cy = canvasH * 0.5f
