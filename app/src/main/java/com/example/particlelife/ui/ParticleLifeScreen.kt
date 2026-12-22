@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cyclone
 import androidx.compose.material.icons.rounded.GridOn
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.Pause
@@ -71,6 +72,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -124,7 +129,16 @@ fun ParticleLifeApp(
 
         val context = LocalContext.current
         val gles31Supported = remember(context) { isGles31Supported(context) }
-        val useGpu = state.config.pcModeEnabled && gles31Supported && !state.gpuStatusNote.contains("fail", ignoreCase = true)
+        val useGpu = state.gpuModeEnabled && gles31Supported && !state.gpuStatusNote.contains("fail", ignoreCase = true)
+        val toggleGpu: () -> Unit = {
+            if (state.gpuModeEnabled) {
+                viewModel.setGpuModeEnabled(false)
+            } else if (gles31Supported) {
+                viewModel.setGpuModeEnabled(true)
+            } else {
+                viewModel.reportGpuUnsupported()
+            }
+        }
 
         if (useGpu) {
             GpuParticleSurface(
@@ -185,6 +199,9 @@ fun ParticleLifeApp(
                 visible = state.showHud,
                 enter = fadeIn(),
                 exit = fadeOut(),
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .padding(end = 8.dp),
             ) {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -229,7 +246,7 @@ fun ParticleLifeApp(
             }
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AnimatedVisibility(
@@ -237,13 +254,25 @@ fun ParticleLifeApp(
                     enter = fadeIn(),
                     exit = fadeOut(),
                 ) {
-                    FrostedIconChip(
-                        icon = Icons.Rounded.BlurOn,
-                        contentDescription = stringResource(R.string.cd_toggle_trails),
-                        active = state.config.trailsEnabled,
-                        onClick = viewModel::toggleTrails,
-                        testTag = "toggle_trails_button",
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        GpuToggleChip(
+                            enabled = state.gpuModeEnabled,
+                            active = state.gpuActive,
+                            failed = state.gpuStatusNote.contains("fail", ignoreCase = true) ||
+                                state.gpuStatusNote.contains("not supported", ignoreCase = true),
+                            onClick = toggleGpu,
+                        )
+                        FrostedIconChip(
+                            icon = Icons.Rounded.BlurOn,
+                            contentDescription = stringResource(R.string.cd_toggle_trails),
+                            active = state.config.trailsEnabled,
+                            onClick = viewModel::toggleTrails,
+                            testTag = "toggle_trails_button",
+                        )
+                    }
                 }
 
                 FrostedIconChip(
@@ -396,6 +425,8 @@ private fun ActiveSheetContent(
     state: ParticleLifeUiState,
     viewModel: ParticleViewModel,
 ) {
+    val context = LocalContext.current
+    val gles31Supported = remember(context) { isGles31Supported(context) }
     when (state.activeSheet) {
         ActiveSheet.MATRIX -> MatrixEditorSheet(
             speciesCount = state.config.speciesCount,
@@ -463,6 +494,14 @@ private fun ActiveSheetContent(
             onCrowdRadiusFactorChange = viewModel::setCrowdRadiusFactor,
             onWorldScaleChange = viewModel::setWorldScale,
             onPcModeChange = viewModel::setPcModeEnabled,
+            gpuModeEnabled = state.gpuModeEnabled,
+            onGpuModeChange = { wantOn ->
+                if (wantOn && !gles31Supported) {
+                    viewModel.reportGpuUnsupported()
+                } else {
+                    viewModel.setGpuModeEnabled(wantOn)
+                }
+            },
             gpuStatusNote = state.gpuStatusNote,
             onClose = viewModel::closeSheet,
         )
@@ -879,6 +918,59 @@ private fun TelemetryPill(
             text = if (isPlaying) "$fps FPS • $formattedCount$suffix" else "PAUSED • $formattedCount$suffix",
             style = MaterialTheme.typography.labelMedium,
             color = if (isPlaying) LabTextPrimary else LabAmber,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun GpuToggleChip(
+    enabled: Boolean,
+    active: Boolean,
+    failed: Boolean,
+    onClick: () -> Unit,
+) {
+    val accent = when {
+        failed -> LabAmber
+        active -> LabEmerald
+        enabled -> LabCyan
+        else -> LabTextPrimary
+    }
+    val bgColor = when {
+        failed -> LabAmber.copy(alpha = 0.18f)
+        active -> LabEmerald.copy(alpha = 0.20f)
+        enabled -> LabCyan.copy(alpha = 0.18f)
+        else -> ObsidianSurface.copy(alpha = 0.84f)
+    }
+    val borderColor = if (enabled || failed) accent else ObsidianOutline
+    val cd = stringResource(R.string.cd_toggle_gpu)
+
+    Row(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(bgColor)
+            .border(width = 1.dp, color = borderColor, shape = RoundedCornerShape(24.dp))
+            .clickable(role = Role.Switch, onClick = onClick)
+            .semantics { contentDescription = cd }
+            .padding(horizontal = 10.dp)
+            .testTag("toggle_gpu_button"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Memory,
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text = if (enabled) "GPU" else "CPU",
+            style = MaterialTheme.typography.labelSmall,
+            color = accent,
+            maxLines = 1,
         )
     }
 }

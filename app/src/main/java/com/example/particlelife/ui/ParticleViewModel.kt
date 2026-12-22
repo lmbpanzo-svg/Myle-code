@@ -252,12 +252,41 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(gpuSyncVersion = it.gpuSyncVersion + 1L) }
     }
 
-    fun updateGpuStatus(active: Boolean, fps: Int, note: String) {
+    fun toggleGpuMode() {
+        setGpuModeEnabled(!_uiState.value.gpuModeEnabled)
+    }
+
+    fun setGpuModeEnabled(enabled: Boolean) {
         _uiState.update { state ->
             state.copy(
-                gpuActive = active,
-                fps = if (active && fps > 0) fps else state.fps,
-                gpuStatusNote = note,
+                gpuModeEnabled = enabled,
+                gpuActive = if (enabled) state.gpuActive else false,
+                gpuStatusNote = if (enabled) "Starting GLES 3.1…" else "",
+                gpuSyncVersion = state.gpuSyncVersion + 1L,
+            )
+        }
+    }
+
+    fun reportGpuUnsupported() {
+        _uiState.update { state ->
+            state.copy(
+                gpuModeEnabled = false,
+                gpuActive = false,
+                gpuStatusNote = "OpenGL ES 3.1 not supported — using CPU",
+            )
+        }
+    }
+
+    fun updateGpuStatus(active: Boolean, fps: Int, note: String) {
+        _uiState.update { state ->
+            val effectiveActive = active && state.gpuModeEnabled
+            val keepNote = state.gpuModeEnabled ||
+                note.contains("not supported", ignoreCase = true) ||
+                note.contains("fail", ignoreCase = true)
+            state.copy(
+                gpuActive = effectiveActive,
+                fps = if (effectiveActive && fps > 0) fps else state.fps,
+                gpuStatusNote = if (keepNote) note else "",
             )
         }
     }
@@ -728,8 +757,9 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
             it.copy(
                 config = nextConfig,
                 cameraZoom = clampedZoom,
-                gpuActive = if (enabled) it.gpuActive else false,
-                gpuStatusNote = if (enabled) it.gpuStatusNote else "",
+                gpuModeEnabled = if (enabled) true else it.gpuModeEnabled,
+                gpuActive = if (enabled || it.gpuModeEnabled) it.gpuActive else false,
+                gpuStatusNote = if (enabled || it.gpuModeEnabled) it.gpuStatusNote else "",
                 gpuSyncVersion = it.gpuSyncVersion + 1L,
             )
         }

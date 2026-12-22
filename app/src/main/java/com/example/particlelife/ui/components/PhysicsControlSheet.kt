@@ -102,6 +102,8 @@ fun PhysicsControlSheet(
     onCrowdRadiusFactorChange: (Float) -> Unit,
     onWorldScaleChange: (Float) -> Unit,
     onPcModeChange: (Boolean) -> Unit,
+    gpuModeEnabled: Boolean = false,
+    onGpuModeChange: (Boolean) -> Unit = {},
     gpuStatusNote: String = "",
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -237,6 +239,55 @@ fun PhysicsControlSheet(
                 testTag = "slider_species_count",
             )
 
+            // Standalone GPU Acceleration Switch (works with or without PC Mode)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (gpuModeEnabled) LabEmerald.copy(alpha = 0.14f) else ObsidianVoid)
+                    .border(
+                        width = 1.dp,
+                        color = if (gpuModeEnabled) LabEmerald.copy(alpha = 0.6f) else ObsidianOutline,
+                        shape = RoundedCornerShape(12.dp),
+                    )
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                    Text(
+                        text = "GPU Acceleration (GLES 3.1)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (gpuModeEnabled) LabEmerald else LabTextPrimary,
+                    )
+                    Text(
+                        text = if (gpuStatusNote.isNotEmpty()) {
+                            gpuStatusNote
+                        } else if (gpuModeEnabled) {
+                            "Compute shader physics & rendering active"
+                        } else {
+                            "Run physics on GPU anytime (no PC Mode required)"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = when {
+                            gpuStatusNote.contains("fail", ignoreCase = true) ||
+                                gpuStatusNote.contains("not supported", ignoreCase = true) -> LabAmber
+                            gpuModeEnabled -> LabEmerald.copy(alpha = 0.85f)
+                            else -> LabTextSecondary
+                        },
+                    )
+                }
+                Switch(
+                    checked = gpuModeEnabled,
+                    onCheckedChange = onGpuModeChange,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = ObsidianVoid,
+                        checkedTrackColor = LabEmerald,
+                    ),
+                    modifier = Modifier.testTag("switch_gpu_mode"),
+                )
+            }
+
             // PC Mode Switch with Mobile Warning
             Row(
                 modifier = Modifier
@@ -267,13 +318,6 @@ fun PhysicsControlSheet(
                         style = MaterialTheme.typography.bodySmall,
                         color = if (config.pcModeEnabled) LabAmber.copy(alpha = 0.85f) else LabTextSecondary,
                     )
-                    if (gpuStatusNote.isNotEmpty()) {
-                        Text(
-                            text = "GPU: $gpuStatusNote",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (gpuStatusNote.contains("Active")) LabEmerald else LabCyan,
-                        )
-                    }
                 }
                 Switch(
                     checked = config.pcModeEnabled,

@@ -8,6 +8,7 @@
     <string name="cd_physics_controls">Open physics parameters</string>
     <string name="cd_toggle_trails">Toggle motion trails</string>
     <string name="cd_toggle_hud">Toggle HUD visibility</string>
+    <string name="cd_toggle_gpu">Toggle GPU acceleration</string>
     <string name="cd_tool_attract">Attract touch tool</string>
     <string name="cd_tool_repel">Repel touch tool</string>
     <string name="cd_tool_vortex">Vortex stir touch tool</string>

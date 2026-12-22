@@ -117,6 +117,7 @@ data class ParticleLifeUiState(
     val cameraZoom: Float = 1f,
     val cameraPanX: Float = 0f,
     val cameraPanY: Float = 0f,
+    val gpuModeEnabled: Boolean = false,
     val gpuActive: Boolean = false,
     val gpuStatusNote: String = "",
     val gpuSyncVersion: Long = 0L,
