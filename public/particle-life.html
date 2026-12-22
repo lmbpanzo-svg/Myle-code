@@ -2065,9 +2065,7 @@
           maxR: array<vec4<f32>, 16>,
           minR: array<vec4<f32>, 16>,
         };
-        fn matGet(arr: array<vec4<f32>, 16>, idx: u32) -> f32 {
-          let v = arr[idx >> 2u];
-          let c = idx & 3u;
+        fn pickComp(v: vec4<f32>, c: u32) -> f32 {
           if (c == 0u) { return v.x; }
           if (c == 1u) { return v.y; }
           if (c == 2u) { return v.z; }
@@ -2176,19 +2174,21 @@
                   }
                   let dSq = dx * dx + dy * dy;
                   let pairIdx = tOff + types[ju];
-                  let pairRMax = matGet(mats.maxR, pairIdx);
+                  let mVec = pairIdx >> 2u;
+                  let mComp = pairIdx & 3u;
+                  let pairRMax = pickComp(mats.maxR[mVec], mComp);
                   if (dSq < pairRMax * pairRMax) {
                     checked = checked + 1u;
                     if (dSq < params.crowdRadiusSq) { localCount = localCount + 1; }
                     if (dSq > 1e-4) {
                       let dist = sqrt(dSq);
-                      let pairRMin = clamp(matGet(mats.minR, pairIdx), 4.0, pairRMax * 0.90);
+                      let pairRMin = clamp(pickComp(mats.minR[mVec], mComp), 4.0, pairRMax * 0.90);
                       var f: f32;
                       if (dist < pairRMin) {
                         f = dist / pairRMin - 1.0;
                       } else {
                         let span = max(1.0, pairRMax - pairRMin);
-                        f = matGet(mats.force, pairIdx) * (1.0 - abs(2.0 * dist - pairRMax - pairRMin) / span);
+                        f = pickComp(mats.force[mVec], mComp) * (1.0 - abs(2.0 * dist - pairRMax - pairRMin) / span);
                       }
                       if (crowdOn && dSq < params.crowdRadiusSq) {
                         let exI = f32(max(0, dI - cThresh));
@@ -2269,21 +2269,23 @@
         };
         @group(0) @binding(0) var<uniform> rp: RenderParams;
         @group(0) @binding(1) var<uniform> colors: array<vec4<f32>, 8>;
-        @group(0) @binding(2) var<storage, read> particles: array<vec4<f32>>;
-        @group(0) @binding(3) var<storage, read> types: array<u32>;
 
         @vertex
-        fn vs_main(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> VsOut {
+        fn vs_main(
+          @builtin(vertex_index) vid: u32,
+          @location(0) posVel: vec4<f32>,
+          @location(1) pType: u32,
+        ) -> VsOut {
           var corners = array<vec2<f32>, 6>(
             vec2<f32>(-1.0, -1.0), vec2<f32>( 1.0, -1.0), vec2<f32>(-1.0,  1.0),
             vec2<f32>(-1.0,  1.0), vec2<f32>( 1.0, -1.0), vec2<f32>( 1.0,  1.0),
           );
           let c = corners[vid];
-          let p = particles[iid].xy;
+          let p = posVel.xy;
           let cx = rp.canvasW * 0.5;
           let cy = rp.canvasH * 0.5;
           let worldScale = rp.baseScale * rp.cameraZoom;
-          let glowMul = select(1.0, 2.2, rp.glowOn > 0.5);
+          let glowMul = select(1.0, 2.8, rp.glowOn > 0.5);
           let radPx = max(1.0, rp.radiusWorld * worldScale * glowMul);
           let sx = (p.x * rp.baseScale - cx) * rp.cameraZoom + cx + rp.panX + c.x * radPx;
           let sy = (p.y * rp.baseScale - cy) * rp.cameraZoom + cy + rp.panY + c.y * radPx;
@@ -2292,7 +2294,7 @@
           var out: VsOut;
           out.pos = vec4<f32>(ndcX, ndcY, 0.0, 1.0);
           out.local = c;
-          out.color = colors[types[iid] & 7u].xyz;
+          out.color = colors[pType & 7u].xyz;
           return out;
         }
 
@@ -2301,20 +2303,43 @@
           let r = length(in.local);
           if (r > 1.0) { discard; }
           if (rp.glowOn > 0.5) {
-            let core = smoothstep(0.48, 0.34, r);
-            let halo = pow(max(0.0, 1.0 - r), 2.2) * 0.28;
+            // Point quad is 2.8x core diameter; match CPU solid core edge at r = 1/2.8 (~0.357)
+            let core = smoothstep(0.41, 0.33, r);
+            let halo = (1.0 - smoothstep(0.32, 1.0, r)) * 0.24;
             let a = clamp(core + halo, 0.0, 1.0);
             return vec4<f32>(in.color * a, a);
           } else {
-            let a = smoothstep(1.0, 0.65, r);
+            let a = smoothstep(1.0, 0.78, r);
             return vec4<f32>(in.color * a, a);
           }
         }
       `;
 
+      function disableWebGpuFallback(reason) {
+        webGpu.active = false;
+        webGpu.ready = false;
+        webGpu.failedReason = (reason || 'WebGPU error').slice(0, 64);
+        if (gpuCanvasEl) gpuCanvasEl.style.display = 'none';
+        updateGpuStatusLabel();
+      }
+
+      async function compileCheckedModule(device, code, label) {
+        const mod = device.createShaderModule({ code });
+        if (mod.getCompilationInfo) {
+          const info = await mod.getCompilationInfo();
+          const err = info.messages.find((m) => m.type === 'error');
+          if (err) throw new Error(`${label}: ${err.message}`);
+        }
+        return mod;
+      }
+
       async function initWebGpuIfNeeded() {
         if (webGpu.ready) {
           webGpu.active = state.pcModeEnabled;
+          if (webGpu.active) {
+            gpuMarkFullUpload();
+            gpuResizeCanvas(canvas.width, canvas.height);
+          }
           gpuCanvasEl.style.display = webGpu.active ? 'block' : 'none';
           updateGpuStatusLabel();
           return webGpu.active;
@@ -2328,20 +2353,24 @@
         try {
           const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
           if (!adapter) throw new Error('No GPU adapter');
+          if (adapter.limits && adapter.limits.maxStorageBuffersPerShaderStage < 7) {
+            throw new Error(`Low storage buffer limit (${adapter.limits.maxStorageBuffersPerShaderStage})`);
+          }
           const device = await adapter.requestDevice();
-          device.lost.then(() => {
-            webGpu.active = false;
-            webGpu.ready = false;
-            webGpu.failedReason = 'GPU device lost';
-            gpuCanvasEl.style.display = 'none';
-            updateGpuStatusLabel();
+          device.lost.then(() => disableWebGpuFallback('GPU device lost'));
+          device.addEventListener('uncapturederror', (ev) => {
+            const msg = ev && ev.error && ev.error.message ? ev.error.message : 'GPU runtime error';
+            disableWebGpuFallback(msg);
           });
 
           const context = gpuCanvasEl.getContext('webgpu');
+          if (!context) throw new Error('No WebGPU canvas context');
           const format = navigator.gpu.getPreferredCanvasFormat();
           context.configure({ device, format, alphaMode: 'opaque' });
 
-          const bufUsageP = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
+          device.pushErrorScope('validation');
+
+          const bufUsageP = GPUBufferUsage.STORAGE | GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
           webGpu.simParamsBuf = device.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
           webGpu.matricesBuf = device.createBuffer({ size: webGpu.matData.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
           webGpu.renderParamsBuf = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -2349,29 +2378,49 @@
 
           webGpu.particlesA = device.createBuffer({ size: PC_MAX_PARTICLES * 16, usage: bufUsageP });
           webGpu.particlesB = device.createBuffer({ size: PC_MAX_PARTICLES * 16, usage: bufUsageP });
-          webGpu.typesBuf = device.createBuffer({ size: PC_MAX_PARTICLES * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+          webGpu.typesBuf = device.createBuffer({ size: PC_MAX_PARTICLES * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
           webGpu.densityA = device.createBuffer({ size: PC_MAX_PARTICLES * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
           webGpu.densityB = device.createBuffer({ size: PC_MAX_PARTICLES * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
           webGpu.gridHeadBuf = device.createBuffer({ size: MAX_GRID_CELLS * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
           webGpu.gridNextBuf = device.createBuffer({ size: PC_MAX_PARTICLES * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
 
+          const modClear = await compileCheckedModule(device, WGSL_CLEAR, 'Clear shader');
+          const modBuild = await compileCheckedModule(device, WGSL_BUILD, 'Build shader');
+          const modStep = await compileCheckedModule(device, WGSL_STEP, 'Step shader');
+          const modRender = await compileCheckedModule(device, WGSL_RENDER, 'Render shader');
+
           webGpu.clearPipeline = device.createComputePipeline({
             layout: 'auto',
-            compute: { module: device.createShaderModule({ code: WGSL_CLEAR }), entryPoint: 'main' },
+            compute: { module: modClear, entryPoint: 'main' },
           });
           webGpu.buildPipeline = device.createComputePipeline({
             layout: 'auto',
-            compute: { module: device.createShaderModule({ code: WGSL_BUILD }), entryPoint: 'main' },
+            compute: { module: modBuild, entryPoint: 'main' },
           });
           webGpu.stepPipeline = device.createComputePipeline({
             layout: 'auto',
-            compute: { module: device.createShaderModule({ code: WGSL_STEP }), entryPoint: 'main' },
+            compute: { module: modStep, entryPoint: 'main' },
           });
           webGpu.renderPipeline = device.createRenderPipeline({
             layout: 'auto',
-            vertex: { module: device.createShaderModule({ code: WGSL_RENDER }), entryPoint: 'vs_main' },
+            vertex: {
+              module: modRender,
+              entryPoint: 'vs_main',
+              buffers: [
+                {
+                  arrayStride: 16,
+                  stepMode: 'instance',
+                  attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x4' }],
+                },
+                {
+                  arrayStride: 4,
+                  stepMode: 'instance',
+                  attributes: [{ shaderLocation: 1, offset: 0, format: 'uint32' }],
+                },
+              ],
+            },
             fragment: {
-              module: device.createShaderModule({ code: WGSL_RENDER }),
+              module: modRender,
               entryPoint: 'fs_main',
               targets: [{
                 format,
@@ -2437,24 +2486,16 @@
               { binding: 8, resource: { buffer: webGpu.gridNextBuf } },
             ],
           });
-          webGpu.bindRenderA = device.createBindGroup({
+          webGpu.bindRender = device.createBindGroup({
             layout: webGpu.renderPipeline.getBindGroupLayout(0),
             entries: [
               { binding: 0, resource: { buffer: webGpu.renderParamsBuf } },
               { binding: 1, resource: { buffer: webGpu.colorsBuf } },
-              { binding: 2, resource: { buffer: webGpu.particlesA } },
-              { binding: 3, resource: { buffer: webGpu.typesBuf } },
             ],
           });
-          webGpu.bindRenderB = device.createBindGroup({
-            layout: webGpu.renderPipeline.getBindGroupLayout(0),
-            entries: [
-              { binding: 0, resource: { buffer: webGpu.renderParamsBuf } },
-              { binding: 1, resource: { buffer: webGpu.colorsBuf } },
-              { binding: 2, resource: { buffer: webGpu.particlesB } },
-              { binding: 3, resource: { buffer: webGpu.typesBuf } },
-            ],
-          });
+
+          const valErr = await device.popErrorScope();
+          if (valErr) throw new Error(valErr.message || 'WebGPU validation failed');
 
           webGpu.device = device;
           webGpu.context = context;
@@ -2585,6 +2626,9 @@
         }
         dev.queue.writeBuffer(webGpu.simParamsBuf, 0, webGpu.simData);
 
+        if (gpuCanvasEl.width !== canvas.width || gpuCanvasEl.height !== canvas.height) {
+          gpuResizeCanvas(canvas.width, canvas.height);
+        }
         const cw = gpuCanvasEl.width, ch = gpuCanvasEl.height;
         const baseScale = cw / w;
         const dprRender = Math.min(window.devicePixelRatio || 1, 2);
@@ -2633,7 +2677,9 @@
           }],
         });
         rPass.setPipeline(webGpu.renderPipeline);
-        rPass.setBindGroup(0, webGpu.pingPong === 0 ? webGpu.bindRenderA : webGpu.bindRenderB);
+        rPass.setBindGroup(0, webGpu.bindRender);
+        rPass.setVertexBuffer(0, webGpu.pingPong === 0 ? webGpu.particlesA : webGpu.particlesB);
+        rPass.setVertexBuffer(1, webGpu.typesBuf);
         rPass.draw(6, n, 0, 0);
         rPass.end();
 
