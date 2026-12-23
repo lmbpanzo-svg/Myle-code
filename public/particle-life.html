@@ -38,13 +38,15 @@
       user-select: none;
     }
 
-    #gpuCanvas {
+    #gpuCanvas, #glCanvas {
       position: fixed;
       inset: 0;
       width: 100%;
       height: 100%;
       display: none;
       pointer-events: none;
+      z-index: 0;
+      background: var(--void);
     }
 
     #simCanvas {
@@ -55,6 +57,7 @@
       display: block;
       touch-action: none;
       cursor: crosshair;
+      z-index: 1;
     }
 
     .hud-top {
@@ -811,6 +814,7 @@
 </head>
 <body>
   <canvas id="gpuCanvas"></canvas>
+  <canvas id="glCanvas"></canvas>
   <canvas id="simCanvas"></canvas>
 
   <!-- Top Telemetry & Quick Toggles -->
@@ -2033,9 +2037,222 @@
       }
 
       function gpuResizeCanvas(cw, ch) {
-        if (!gpuCanvasEl) return;
-        gpuCanvasEl.width = Math.max(1, cw);
-        gpuCanvasEl.height = Math.max(1, ch);
+        if (gpuCanvasEl) {
+          gpuCanvasEl.width = Math.max(1, cw);
+          gpuCanvasEl.height = Math.max(1, ch);
+        }
+        if (glCanvasEl) {
+          glCanvasEl.width = Math.max(1, cw);
+          glCanvasEl.height = Math.max(1, ch);
+        }
+      }
+
+      // ===== WebGL 2 GPU Renderer Fallback (works on 99.9% of phones & PCs) =====
+      const glCanvasEl = document.getElementById('glCanvas');
+      const webGl2 = {
+        active: false,
+        ready: false,
+        failedReason: '',
+        gl: null,
+        prog: null,
+        posBuf: null,
+        typeBuf: null,
+        posArr: new Float32Array(MAX_PARTICLES * 2),
+        typeArr: new Float32Array(MAX_PARTICLES),
+        colArr: new Float32Array(MAX_SPECIES * 3),
+        uColors: null,
+        uCanvasW: null,
+        uCanvasH: null,
+        uBaseScale: null,
+        uCameraZoom: null,
+        uPanX: null,
+        uPanY: null,
+        uPointSizePx: null,
+        uGlowOn: null,
+        maxPointSize: 64,
+      };
+
+      const GL2_VERT = `#version 300 es
+        in vec2 aPos;
+        in float aType;
+        uniform vec3 uColors[8];
+        uniform float uCanvasW;
+        uniform float uCanvasH;
+        uniform float uBaseScale;
+        uniform float uCameraZoom;
+        uniform float uPanX;
+        uniform float uPanY;
+        uniform float uPointSizePx;
+        out vec3 vColor;
+        void main() {
+          float cx = uCanvasW * 0.5;
+          float cy = uCanvasH * 0.5;
+          float sx = (aPos.x * uBaseScale - cx) * uCameraZoom + cx + uPanX;
+          float sy = (aPos.y * uBaseScale - cy) * uCameraZoom + cy + uPanY;
+          float ndcX = (sx / uCanvasW) * 2.0 - 1.0;
+          float ndcY = 1.0 - (sy / uCanvasH) * 2.0;
+          gl_Position = vec4(ndcX, ndcY, 0.0, 1.0);
+          gl_PointSize = max(1.5, uPointSizePx);
+          vColor = uColors[clamp(int(aType + 0.5), 0, 7)];
+        }
+      `;
+
+      const GL2_FRAG = `#version 300 es
+        precision mediump float;
+        in vec3 vColor;
+        uniform int uGlowOn;
+        out vec4 fragColor;
+        void main() {
+          vec2 c = gl_PointCoord * 2.0 - 1.0;
+          float r = length(c);
+          if (r > 1.0) discard;
+          if (uGlowOn != 0) {
+            float core = 1.0 - smoothstep(0.33, 0.41, r);
+            float halo = (1.0 - smoothstep(0.32, 1.0, r)) * 0.24;
+            float a = clamp(core + halo, 0.0, 1.0);
+            fragColor = vec4(vColor * a, a);
+          } else {
+            float a = 1.0 - smoothstep(0.78, 1.0, r);
+            fragColor = vec4(vColor * a, a);
+          }
+        }
+      `;
+
+      function compileGl2Shader(gl, type, src) {
+        const sh = gl.createShader(type);
+        gl.shaderSource(sh, src);
+        gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+          const msg = gl.getShaderInfoLog(sh) || 'shader error';
+          gl.deleteShader(sh);
+          throw new Error(msg);
+        }
+        return sh;
+      }
+
+      function initWebGl2IfNeeded() {
+        if (webGl2.ready) {
+          webGl2.active = state.gpuModeEnabled;
+          if (glCanvasEl) glCanvasEl.style.display = webGl2.active ? 'block' : 'none';
+          return webGl2.active;
+        }
+        if (!glCanvasEl || webGl2.failedReason) return false;
+        try {
+          const gl = glCanvasEl.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: false });
+          if (!gl) throw new Error('WebGL2 unavailable');
+          if (!webGl2._lostBound) {
+            webGl2._lostBound = true;
+            glCanvasEl.addEventListener('webglcontextlost', (ev) => {
+              ev.preventDefault();
+              webGl2.active = false;
+              webGl2.ready = false;
+              webGl2.failedReason = 'WebGL2 context lost';
+              glCanvasEl.style.display = 'none';
+              updateGpuStatusLabel();
+            });
+          }
+          const vs = compileGl2Shader(gl, gl.VERTEX_SHADER, GL2_VERT);
+          const fs = compileGl2Shader(gl, gl.FRAGMENT_SHADER, GL2_FRAG);
+          const prog = gl.createProgram();
+          gl.attachShader(prog, vs);
+          gl.attachShader(prog, fs);
+          gl.bindAttribLocation(prog, 0, 'aPos');
+          gl.bindAttribLocation(prog, 1, 'aType');
+          gl.linkProgram(prog);
+          gl.deleteShader(vs);
+          gl.deleteShader(fs);
+          if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+            throw new Error(gl.getProgramInfoLog(prog) || 'link error');
+          }
+          const range = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE);
+          webGl2.maxPointSize = range && range[1] ? Math.max(16, range[1]) : 64;
+          webGl2.posBuf = gl.createBuffer();
+          webGl2.typeBuf = gl.createBuffer();
+          webGl2.gl = gl;
+          webGl2.prog = prog;
+          webGl2.uColors = gl.getUniformLocation(prog, 'uColors');
+          webGl2.uCanvasW = gl.getUniformLocation(prog, 'uCanvasW');
+          webGl2.uCanvasH = gl.getUniformLocation(prog, 'uCanvasH');
+          webGl2.uBaseScale = gl.getUniformLocation(prog, 'uBaseScale');
+          webGl2.uCameraZoom = gl.getUniformLocation(prog, 'uCameraZoom');
+          webGl2.uPanX = gl.getUniformLocation(prog, 'uPanX');
+          webGl2.uPanY = gl.getUniformLocation(prog, 'uPanY');
+          webGl2.uPointSizePx = gl.getUniformLocation(prog, 'uPointSizePx');
+          webGl2.uGlowOn = gl.getUniformLocation(prog, 'uGlowOn');
+          gl.enable(gl.BLEND);
+          gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+          gl.clearColor(6 / 255, 10 / 255, 20 / 255, 1);
+          webGl2.ready = true;
+          webGl2.active = state.gpuModeEnabled;
+          gpuResizeCanvas(canvas.width, canvas.height);
+          glCanvasEl.style.display = webGl2.active ? 'block' : 'none';
+          return webGl2.active;
+        } catch (err) {
+          webGl2.failedReason = err && err.message ? err.message.slice(0, 48) : 'WebGL2 error';
+          webGl2.active = false;
+          if (glCanvasEl) glCanvasEl.style.display = 'none';
+          return false;
+        }
+      }
+
+      function renderWebGl2() {
+        const gl = webGl2.gl;
+        if (!gl) return;
+        const n = state.particleCount;
+        if (glCanvasEl.width !== canvas.width || glCanvasEl.height !== canvas.height) {
+          gpuResizeCanvas(canvas.width, canvas.height);
+        }
+        const cw = glCanvasEl.width, ch = glCanvasEl.height;
+        if (webGl2.posArr.length < n * 2) {
+          webGl2.posArr = new Float32Array(Math.max(n * 2, webGl2.posArr.length * 2));
+          webGl2.typeArr = new Float32Array(Math.max(n, webGl2.typeArr.length * 2));
+        }
+        const pa = webGl2.posArr;
+        const ta = webGl2.typeArr;
+        for (let i = 0; i < n; i++) {
+          pa[i * 2] = posX[i];
+          pa[i * 2 + 1] = posY[i];
+          ta[i] = types[i];
+        }
+        for (let s = 0; s < MAX_SPECIES; s++) {
+          const clean = (speciesColors[s] || '#FFFFFF').replace('#', '');
+          webGl2.colArr[s * 3] = (parseInt(clean.slice(0, 2), 16) || 255) / 255;
+          webGl2.colArr[s * 3 + 1] = (parseInt(clean.slice(2, 4), 16) || 255) / 255;
+          webGl2.colArr[s * 3 + 2] = (parseInt(clean.slice(4, 6), 16) || 255) / 255;
+        }
+        const baseScale = cw / Math.max(1, state.worldW);
+        const dprR = Math.min(window.devicePixelRatio || 1, 2);
+        const refScale = baseScale * Math.min(MAX_WORLD_SCALE_PC, Math.max(0.5, state.worldScale));
+        const minWorldR = (0.9 * dprR) / Math.max(0.005, baseScale * state.cameraZoom);
+        const worldR = Math.max(minWorldR, (state.particleRadius * dprR) / Math.max(0.01, refScale));
+        const glowOn = state.glowEnabled && n <= 30000;
+        const coreDiam = worldR * 2 * baseScale * state.cameraZoom;
+        const ptSize = Math.min(webGl2.maxPointSize, Math.max(glowOn ? 3.0 : 2.0, glowOn ? coreDiam * 2.8 : coreDiam));
+
+        gl.viewport(0, 0, cw, ch);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.useProgram(webGl2.prog);
+        gl.uniform3fv(webGl2.uColors, webGl2.colArr);
+        gl.uniform1f(webGl2.uCanvasW, cw);
+        gl.uniform1f(webGl2.uCanvasH, ch);
+        gl.uniform1f(webGl2.uBaseScale, baseScale);
+        gl.uniform1f(webGl2.uCameraZoom, state.cameraZoom);
+        gl.uniform1f(webGl2.uPanX, state.cameraPanX);
+        gl.uniform1f(webGl2.uPanY, state.cameraPanY);
+        gl.uniform1f(webGl2.uPointSizePx, ptSize);
+        gl.uniform1i(webGl2.uGlowOn, glowOn ? 1 : 0);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, webGl2.posBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, pa.subarray(0, n * 2), gl.STREAM_DRAW);
+        gl.enableVertexAttribArray(0);
+        gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, webGl2.typeBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, ta.subarray(0, n), gl.STREAM_DRAW);
+        gl.enableVertexAttribArray(1);
+        gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 0, 0);
+
+        gl.drawArrays(gl.POINTS, 0, n);
       }
 
       function updateGpuStatusLabel() {
@@ -2044,37 +2261,44 @@
         const chk = document.getElementById('chkGpuMode');
         const card = document.getElementById('gpuModeCard');
         const title = document.getElementById('gpuModeTitle');
+        const anyGpuActive = webGpu.active || webGl2.active;
         if (btn) {
           btn.className = 'pill-btn' + (
             webGpu.active ? ' active-emerald'
-              : webGpu.initializing ? ' active-cyan'
-                : (webGpu.failedReason && state.gpuModeEnabled) ? ' active-amber'
-                  : ''
+              : webGl2.active ? ' active-cyan'
+                : webGpu.initializing ? ' active-cyan'
+                  : (webGpu.failedReason && state.gpuModeEnabled) ? ' active-amber'
+                    : ''
           );
-          btn.textContent = webGpu.active ? 'GPU' : webGpu.initializing ? 'GPU…' : 'CPU';
+          btn.textContent = webGpu.active ? 'GPU' : webGl2.active ? 'GL2' : webGpu.initializing ? 'GPU…' : 'CPU';
         }
-        if (chk) chk.checked = state.gpuModeEnabled && !webGpu.failedReason;
-        if (title) title.style.color = webGpu.active ? 'var(--emerald)' : webGpu.failedReason ? 'var(--amber)' : 'var(--text-primary)';
+        if (chk) chk.checked = state.gpuModeEnabled && (anyGpuActive || webGpu.initializing || (!webGpu.failedReason && webGpu.supported));
+        if (title) title.style.color = webGpu.active ? 'var(--emerald)' : webGl2.active ? 'var(--cyan)' : webGpu.failedReason ? 'var(--amber)' : 'var(--text-primary)';
         if (card) {
-          card.style.borderColor = webGpu.active ? 'rgba(52, 211, 153, 0.6)' : webGpu.failedReason ? 'rgba(251, 191, 36, 0.55)' : 'var(--outline)';
-          card.style.background = webGpu.active ? 'rgba(52, 211, 153, 0.12)' : webGpu.failedReason ? 'rgba(251, 191, 36, 0.10)' : 'var(--void)';
+          card.style.borderColor = webGpu.active ? 'rgba(52, 211, 153, 0.6)' : webGl2.active ? 'rgba(34, 211, 238, 0.6)' : webGpu.failedReason ? 'rgba(251, 191, 36, 0.55)' : 'var(--outline)';
+          card.style.background = webGpu.active ? 'rgba(52, 211, 153, 0.12)' : webGl2.active ? 'rgba(34, 211, 238, 0.12)' : webGpu.failedReason ? 'rgba(251, 191, 36, 0.10)' : 'var(--void)';
         }
         if (!badge) return;
         if (webGpu.active) {
           badge.style.color = 'var(--emerald)';
-          badge.textContent = 'WebGPU Active • GPU compute shaders running';
+          badge.textContent = 'WebGPU Active • verified compute + render';
+        } else if (webGl2.active) {
+          badge.style.color = 'var(--cyan)';
+          badge.textContent = webGpu.failedReason
+            ? `WebGL2 GPU Active (WebGPU: ${webGpu.failedReason})`
+            : 'WebGL2 GPU Active • hardware rendering';
         } else if (webGpu.initializing) {
           badge.style.color = 'var(--amber)';
-          badge.textContent = 'Initializing WebGPU…';
+          badge.textContent = 'Testing WebGPU…';
         } else if (webGpu.failedReason) {
           badge.style.color = 'var(--amber)';
           badge.textContent = `CPU fallback (${webGpu.failedReason})`;
         } else if (!webGpu.supported) {
-          badge.style.color = 'var(--text-secondary)';
-          badge.textContent = 'WebGPU unavailable in this browser — using CPU';
+          badge.style.color = 'var(--cyan)';
+          badge.textContent = 'WebGPU unavailable — click GPU for WebGL2';
         } else {
           badge.style.color = 'var(--cyan)';
-          badge.textContent = 'WebGPU ready — toggle anytime (no PC Mode needed)';
+          badge.textContent = 'GPU ready (WebGPU w/ WebGL2 auto-fallback)';
         }
       }
 
@@ -2347,9 +2571,110 @@
       function disableWebGpuFallback(reason) {
         webGpu.active = false;
         webGpu.ready = false;
-        webGpu.failedReason = (reason || 'WebGPU error').slice(0, 64);
+        webGpu.failedReason = (reason || 'WebGPU error').slice(0, 56);
         if (gpuCanvasEl) gpuCanvasEl.style.display = 'none';
+        if (state.gpuModeEnabled) {
+          initWebGl2IfNeeded();
+        }
         updateGpuStatusLabel();
+      }
+
+      async function verifyWebGpuPipeline(device, format) {
+        if (typeof GPUTextureUsage === 'undefined' || typeof GPUMapMode === 'undefined') return true;
+        // 1. Verify render pipeline actually produces bright non-background pixels on this driver
+        const tex = device.createTexture({
+          size: [16, 16, 1],
+          format,
+          usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+        });
+        const staging = device.createBuffer({
+          size: 256 * 16,
+          usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+        });
+        const testRp = new Float32Array([16, 16, 1, 1, 0, 0, 6, 0, 16, 16, 0, 0]);
+        const testCol = new Float32Array(MAX_SPECIES * 4);
+        testCol.fill(1);
+        const testPart = new Float32Array([8, 8, 0, 0]);
+        const testType = new Uint32Array([0]);
+        device.queue.writeBuffer(webGpu.renderParamsBuf, 0, testRp);
+        device.queue.writeBuffer(webGpu.colorsBuf, 0, testCol);
+        device.queue.writeBuffer(webGpu.particlesA, 0, testPart);
+        device.queue.writeBuffer(webGpu.typesBuf, 0, testType);
+
+        // 2. Verify compute pipeline produces finite values for 1 particle
+        const simTestBuf = new ArrayBuffer(128);
+        const sf = new Float32Array(simTestBuf);
+        const su = new Uint32Array(simTestBuf);
+        sf[0] = 16; sf[1] = 16; sf[2] = 8; sf[3] = 8;
+        sf[4] = 25; sf[5] = 25; sf[6] = 25; sf[7] = 0.9;
+        sf[8] = 0.016; sf[9] = 1 / 16; sf[10] = 1 / 16; sf[11] = 2;
+        sf[12] = 100; sf[13] = 0.1; sf[14] = 0.1; sf[15] = 1;
+        su[20] = 1; su[21] = 1; su[22] = 1; su[23] = 1;
+        su[24] = 1; su[25] = 0; su[26] = 10; su[27] = 0;
+        su[28] = 16; su[29] = 1;
+        device.queue.writeBuffer(webGpu.simParamsBuf, 0, simTestBuf);
+        const computeRead = device.createBuffer({
+          size: 16,
+          usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+        });
+
+        const enc = device.createCommandEncoder();
+        const rPass = enc.beginRenderPass({
+          colorAttachments: [{
+            view: tex.createView(),
+            clearValue: { r: 6 / 255, g: 10 / 255, b: 20 / 255, a: 1 },
+            loadOp: 'clear',
+            storeOp: 'store',
+          }],
+        });
+        rPass.setPipeline(webGpu.renderPipeline);
+        rPass.setBindGroup(0, webGpu.bindRender);
+        rPass.setVertexBuffer(0, webGpu.particlesA);
+        rPass.setVertexBuffer(1, webGpu.typesBuf);
+        rPass.draw(6, 1, 0, 0);
+        rPass.end();
+        enc.copyTextureToBuffer({ texture: tex }, { buffer: staging, bytesPerRow: 256 }, [16, 16, 1]);
+
+        const pC = enc.beginComputePass();
+        pC.setPipeline(webGpu.clearPipeline);
+        pC.setBindGroup(0, webGpu.bindClear);
+        pC.dispatchWorkgroups(1);
+        pC.end();
+        const pB = enc.beginComputePass();
+        pB.setPipeline(webGpu.buildPipeline);
+        pB.setBindGroup(0, webGpu.bindBuildA);
+        pB.dispatchWorkgroups(1);
+        pB.end();
+        const pS = enc.beginComputePass();
+        pS.setPipeline(webGpu.stepPipeline);
+        pS.setBindGroup(0, webGpu.bindStepAtoB);
+        pS.dispatchWorkgroups(1);
+        pS.end();
+        enc.copyBufferToBuffer(webGpu.particlesB, 0, computeRead, 0, 16);
+        device.queue.submit([enc.finish()]);
+
+        await staging.mapAsync(GPUMapMode.READ);
+        const pixels = new Uint8Array(staging.getMappedRange());
+        let brightCount = 0;
+        for (let y = 6; y <= 10; y++) {
+          for (let x = 6; x <= 10; x++) {
+            const o = y * 256 + x * 4;
+            if (pixels[o] > 120 && pixels[o + 1] > 120 && pixels[o + 2] > 120) brightCount++;
+          }
+        }
+        staging.unmap();
+        staging.destroy();
+        tex.destroy();
+
+        await computeRead.mapAsync(GPUMapMode.READ);
+        const cOut = new Float32Array(computeRead.getMappedRange());
+        const computeOk = Number.isFinite(cOut[0]) && Number.isFinite(cOut[1]);
+        computeRead.unmap();
+        computeRead.destroy();
+
+        if (brightCount === 0) throw new Error('blank output');
+        if (!computeOk) throw new Error('compute NaN');
+        return true;
       }
 
       async function compileCheckedModule(device, code, label) {
@@ -2363,8 +2688,13 @@
       }
 
       async function initWebGpuIfNeeded(forceRetry = false) {
-        if (forceRetry) webGpu.failedReason = '';
+        if (forceRetry) {
+          webGpu.failedReason = '';
+          webGl2.failedReason = '';
+        }
         if (webGpu.ready) {
+          webGl2.active = false;
+          if (glCanvasEl) glCanvasEl.style.display = 'none';
           webGpu.active = state.gpuModeEnabled;
           if (webGpu.active) {
             gpuMarkFullUpload();
@@ -2374,10 +2704,14 @@
           updateGpuStatusLabel();
           return webGpu.active;
         }
-        if (webGpu.initializing || !webGpu.supported || webGpu.failedReason) {
-          if (!webGpu.supported || webGpu.failedReason) state.gpuModeEnabled = false;
+        if (webGpu.initializing) {
           updateGpuStatusLabel();
           return false;
+        }
+        if (!webGpu.supported || webGpu.failedReason) {
+          if (state.gpuModeEnabled) initWebGl2IfNeeded();
+          updateGpuStatusLabel();
+          return webGl2.active;
         }
         webGpu.initializing = true;
         updateGpuStatusLabel();
@@ -2385,17 +2719,21 @@
           const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
           if (!adapter) throw new Error('No GPU adapter');
           if (adapter.limits && adapter.limits.maxStorageBuffersPerShaderStage < 7) {
-            throw new Error(`Low storage buffer limit (${adapter.limits.maxStorageBuffersPerShaderStage})`);
+            throw new Error(`Low storage limit (${adapter.limits.maxStorageBuffersPerShaderStage})`);
           }
           const device = await adapter.requestDevice();
-          device.lost.then(() => disableWebGpuFallback('GPU device lost'));
+          device.lost.then(() => {
+            if (webGpu.device === device) disableWebGpuFallback('GPU device lost');
+          });
           device.addEventListener('uncapturederror', (ev) => {
+            if (webGpu.device !== device) return;
             const msg = ev && ev.error && ev.error.message ? ev.error.message : 'GPU runtime error';
             disableWebGpuFallback(msg);
           });
 
+          gpuResizeCanvas(canvas.width, canvas.height);
           const context = gpuCanvasEl.getContext('webgpu');
-          if (!context) throw new Error('No WebGPU canvas context');
+          if (!context) throw new Error('No WebGPU context');
           const format = navigator.gpu.getPreferredCanvasFormat();
           context.configure({ device, format, alphaMode: 'opaque' });
 
@@ -2531,22 +2869,29 @@
           webGpu.device = device;
           webGpu.context = context;
           webGpu.format = format;
+          await verifyWebGpuPipeline(device, format);
+
           webGpu.ready = true;
           webGpu.dirtyFull = true;
           webGpu.pingPong = 0;
+          webGl2.active = false;
+          if (glCanvasEl) glCanvasEl.style.display = 'none';
           gpuResizeCanvas(canvas.width, canvas.height);
           webGpu.active = state.gpuModeEnabled;
           gpuCanvasEl.style.display = webGpu.active ? 'block' : 'none';
         } catch (err) {
-          webGpu.failedReason = err && err.message ? err.message.slice(0, 64) : 'init error';
+          webGpu.failedReason = err && err.message ? err.message.slice(0, 56) : 'init error';
           webGpu.active = false;
-          state.gpuModeEnabled = false;
+          webGpu.ready = false;
           gpuCanvasEl.style.display = 'none';
+          if (state.gpuModeEnabled) {
+            initWebGl2IfNeeded();
+          }
         } finally {
           webGpu.initializing = false;
           updateGpuStatusLabel();
         }
-        return webGpu.active;
+        return webGpu.active || webGl2.active;
       }
 
       function uploadParticlesRangeToGpu(startIdx, endIdx) {
@@ -3792,7 +4137,9 @@
         state.gpuModeEnabled = enabled;
         if (!enabled) {
           webGpu.active = false;
+          webGl2.active = false;
           if (gpuCanvasEl) gpuCanvasEl.style.display = 'none';
+          if (glCanvasEl) glCanvasEl.style.display = 'none';
           updateGpuStatusLabel();
         } else {
           initWebGpuIfNeeded(forceRetry);
@@ -4375,7 +4722,6 @@
             stepAndRenderWebGpu(dt, state.isPlaying);
           } catch (err) {
             gpuOk = false;
-            state.gpuModeEnabled = false;
             disableWebGpuFallback(err && err.message ? err.message : 'render error');
           }
           if (gpuOk) {
@@ -4390,6 +4736,41 @@
             renderOverlayOnly();
           } else {
             if (state.isPlaying) stepPhysics(dt);
+            if (webGl2.active && webGl2.ready) {
+              try {
+                renderWebGl2();
+                renderOverlayOnly();
+              } catch (glErr) {
+                webGl2.active = false;
+                webGl2.ready = false;
+                webGl2.failedReason = glErr && glErr.message ? glErr.message.slice(0, 48) : 'WebGL2 error';
+                if (glCanvasEl) glCanvasEl.style.display = 'none';
+                updateGpuStatusLabel();
+                render();
+              }
+            } else {
+              render();
+            }
+          }
+        } else if (webGl2.active && webGl2.ready) {
+          if (state.isPlaying) {
+            stepPhysics(dt);
+            frameCount++;
+            if (now - fpsWindowStart >= 500) {
+              currentFps = Math.round((frameCount * 1000) / (now - fpsWindowStart));
+              fpsWindowStart = now;
+              frameCount = 0;
+            }
+          }
+          try {
+            renderWebGl2();
+            renderOverlayOnly();
+          } catch (glErr) {
+            webGl2.active = false;
+            webGl2.ready = false;
+            webGl2.failedReason = glErr && glErr.message ? glErr.message.slice(0, 48) : 'WebGL2 error';
+            if (glCanvasEl) glCanvasEl.style.display = 'none';
+            updateGpuStatusLabel();
             render();
           }
         } else {
@@ -4405,7 +4786,7 @@
           render();
         }
         const formattedCount = state.particleCount.toLocaleString();
-        const modeTag = webGpu.active ? ' • GPU' : '';
+        const modeTag = webGpu.active ? ' • GPU' : webGl2.active ? ' • GL2' : '';
         telemetryText.textContent = state.isPlaying
           ? `${currentFps} FPS • ${formattedCount}${modeTag}`
           : `PAUSED • ${formattedCount}${modeTag}`;
