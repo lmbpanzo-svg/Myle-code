@@ -43,11 +43,28 @@ import com.example.ui.theme.LabAmber
 import com.example.ui.theme.LabCoral
 import com.example.ui.theme.LabCyan
 import com.example.ui.theme.LabEmerald
-import com.example.ui.theme.ObsidianOutline
 import com.example.ui.theme.ObsidianVoid
 import com.example.ui.theme.SpeciesPalette
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+
+private const val GHOST_BANDS = 4
+private val GHOST_BAND_ALPHAS = intArrayOf(195, 132, 76, 34)
+
+private fun desaturateAndDimArgb(argb: Int, sat: Float, bri: Float): Int {
+    val r = ((argb shr 16) and 0xFF) / 255f
+    val g = ((argb shr 8) and 0xFF) / 255f
+    val b = (argb and 0xFF) / 255f
+    val lum = 0.299f * r + 0.587f * g + 0.114f * b
+    val s = sat.coerceIn(0f, 1f)
+    val br = bri.coerceIn(0.2f, 1f)
+    val nr = ((lum + (r - lum) * s) * br * 255f).roundToInt().coerceIn(0, 255)
+    val ng = ((lum + (g - lum) * s) * br * 255f).roundToInt().coerceIn(0, 255)
+    val nb = ((lum + (b - lum) * s) * br * 255f).roundToInt().coerceIn(0, 255)
+    return android.graphics.Color.argb(255, nr, ng, nb)
+}
 
 private class TrailBufferHolder {
     var bitmap: Bitmap? = null
@@ -136,6 +153,19 @@ fun ParticleCanvas(
             }
         }
     }
+    val ghostPaints = remember {
+        Array(ParticleEngine.MAX_SPECIES) { idx ->
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = desaturateAndDimArgb(SpeciesPalette[idx % SpeciesPalette.size].toArgb(), 0.60f, 0.68f)
+                strokeCap = Paint.Cap.ROUND
+                style = Paint.Style.STROKE
+            }
+        }
+    }
+    val ghostBandPts = remember {
+        Array(GHOST_BANDS) { FloatArray(ParticleEngine.MAX_PARTICLES * 2) }
+    }
+    val ghostBandCounts = remember { IntArray(GHOST_BANDS) }
     val fadePaint = remember {
         Paint().apply {
             xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
@@ -146,11 +176,16 @@ fun ParticleCanvas(
     }
     val trailHolder = remember { TrailBufferHolder() }
 
-    LaunchedEffect(speciesColors) {
+    LaunchedEffect(speciesColors, config.wrapGhostSaturation, config.wrapGhostBrightness) {
         for (idx in 0 until ParticleEngine.MAX_SPECIES) {
             val c = speciesColors.getOrElse(idx) { SpeciesPalette[idx % SpeciesPalette.size] }
             corePaints[idx].color = c.toArgb()
             glowPaints[idx].color = c.copy(alpha = 0.22f).toArgb()
+            ghostPaints[idx].color = desaturateAndDimArgb(
+                c.toArgb(),
+                config.wrapGhostSaturation,
+                config.wrapGhostBrightness,
+            )
         }
         drawTick = System.nanoTime()
     }
@@ -304,6 +339,7 @@ fun ParticleCanvas(
         for (s in 0 until sCount) {
             corePaints[s].strokeWidth = strokeCore
             glowPaints[s].strokeWidth = strokeGlow
+            ghostPaints[s].strokeWidth = strokeCore
         }
 
         val highCountMode = uiSnapshot.totalParticles > 12_000
@@ -368,17 +404,62 @@ fun ParticleCanvas(
         native.translate(-cx, -cy)
         native.scale(baseScale, baseScale)
 
-        // Subtle boundary frame when zoomed/panned or in Bounce Walls mode
-        if (latestConfig.boundaryMode == BoundaryMode.BOUNCE || cameraZoom != 1f || cameraPanX != 0f || cameraPanY != 0f) {
-            drawRect(
-                color = ObsidianOutline.copy(alpha = 0.65f),
-                topLeft = Offset.Zero,
-                size = Size(worldW, worldH),
-                style = Stroke(width = 2f / baseScale),
-            )
-        }
-
         if (!transparentOverlay) {
+            // Draw faded low-saturation wraparound edge ghosts outside the border
+            if (latestConfig.boundaryMode == BoundaryMode.WRAP && latestConfig.wrapGhostsEnabled && !highCountMode) {
+                val fadeFrac = latestConfig.wrapGhostFadeFraction.coerceIn(0.15f, 1.0f)
+                val fadeRange = max(120f, min(worldW, worldH) * fadeFrac)
+                val maxCap = ParticleEngine.MAX_PARTICLES * 2
+                for (s in 0 until sCount) {
+                    val count = uiSnapshot.speciesCounts[s]
+                    if (count <= 0) continue
+                    ghostBandCounts.fill(0)
+                    val pts = uiSnapshot.speciesPoints[s]
+                    for (k in 0 until count) {
+                        val px = pts[k * 2]
+                        val py = pts[k * 2 + 1]
+                        val nearL = px < fadeRange
+                        val nearR = worldW - px < fadeRange
+                        val nearT = py < fadeRange
+                        val nearB = worldH - py < fadeRange
+                        if (!nearL && !nearR && !nearT && !nearB) continue
+
+                        for (tileY in -1..1) {
+                            val oy = tileY * worldH
+                            if (tileY == -1 && !nearB) continue
+                            if (tileY == 1 && !nearT) continue
+                            val gy = py + oy
+                            val outY = max(0f, max(-gy, gy - worldH))
+                            for (tileX in -1..1) {
+                                if (tileX == 0 && tileY == 0) continue
+                                if (tileX == -1 && !nearR) continue
+                                if (tileX == 1 && !nearL) continue
+                                val gx = px + tileX * worldW
+                                val outX = max(0f, max(-gx, gx - worldW))
+                                val dist = sqrt(outX * outX + outY * outY)
+                                if (dist >= fadeRange) continue
+                                val band = ((dist / fadeRange) * GHOST_BANDS).toInt().coerceIn(0, GHOST_BANDS - 1)
+                                val idx = ghostBandCounts[band]
+                                if (idx + 2 <= maxCap) {
+                                    val arr = ghostBandPts[band]
+                                    arr[idx] = gx
+                                    arr[idx + 1] = gy
+                                    ghostBandCounts[band] = idx + 2
+                                }
+                            }
+                        }
+                    }
+                    val gPaint = ghostPaints[s]
+                    for (b in 0 until GHOST_BANDS) {
+                        val floatCount = ghostBandCounts[b]
+                        if (floatCount > 0) {
+                            gPaint.alpha = GHOST_BAND_ALPHAS[b]
+                            native.drawPoints(ghostBandPts[b], 0, floatCount, gPaint)
+                        }
+                    }
+                }
+            }
+
             if (latestConfig.glowEnabled && !highCountMode) {
                 for (s in 0 until sCount) {
                     val count = uiSnapshot.speciesCounts[s]
@@ -410,6 +491,14 @@ fun ParticleCanvas(
                 }
             }
         }
+
+        // Solid white simulation area border (drawn over both CPU and GPU particles)
+        drawRect(
+            color = Color.White,
+            topLeft = Offset.Zero,
+            size = Size(worldW, worldH),
+            style = Stroke(width = 2f / baseScale),
+        )
 
         native.restore()
 

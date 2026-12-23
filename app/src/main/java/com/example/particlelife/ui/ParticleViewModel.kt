@@ -845,6 +845,22 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
         updateConfig { it.copy(boundaryMode = mode) }
     }
 
+    fun toggleWrapGhosts() {
+        updateConfig { it.copy(wrapGhostsEnabled = !it.wrapGhostsEnabled) }
+    }
+
+    fun setWrapGhostSaturation(saturation: Float) {
+        updateConfig { it.copy(wrapGhostSaturation = saturation.coerceIn(0.0f, 1.0f)) }
+    }
+
+    fun setWrapGhostBrightness(brightness: Float) {
+        updateConfig { it.copy(wrapGhostBrightness = brightness.coerceIn(0.20f, 1.0f)) }
+    }
+
+    fun setWrapGhostFadeFraction(fraction: Float) {
+        updateConfig { it.copy(wrapGhostFadeFraction = fraction.coerceIn(0.15f, 1.0f)) }
+    }
+
     fun toggleTrails() {
         updateConfig { it.copy(trailsEnabled = !it.trailsEnabled) }
     }

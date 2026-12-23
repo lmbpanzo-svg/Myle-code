@@ -91,6 +91,10 @@ fun PhysicsControlSheet(
     onFrictionHalfLifeChange: (Float) -> Unit,
     onTimeScaleChange: (Float) -> Unit,
     onBoundaryModeChange: (BoundaryMode) -> Unit,
+    onToggleWrapGhosts: () -> Unit = {},
+    onWrapGhostSaturationChange: (Float) -> Unit = {},
+    onWrapGhostBrightnessChange: (Float) -> Unit = {},
+    onWrapGhostFadeFractionChange: (Float) -> Unit = {},
     onRespawnWithPattern: (SpawnPattern) -> Unit,
     onParticleRadiusChange: (Float) -> Unit,
     onToggleGlow: () -> Unit,
@@ -498,6 +502,61 @@ fun PhysicsControlSheet(
                         modifier = Modifier
                             .weight(1f)
                             .testTag("boundary_${mode.name.lowercase()}"),
+                    )
+                }
+            }
+            if (config.boundaryMode == BoundaryMode.WRAP) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Wrap Edge Ghosts",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = LabTextPrimary,
+                        )
+                        Text(
+                            text = "Faded low-saturation preview past the border",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LabTextSecondary,
+                        )
+                    }
+                    Switch(
+                        checked = config.wrapGhostsEnabled,
+                        onCheckedChange = { onToggleWrapGhosts() },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = ObsidianVoid,
+                            checkedTrackColor = LabCyan,
+                        ),
+                        modifier = Modifier.testTag("switch_wrap_ghosts"),
+                    )
+                }
+                if (config.wrapGhostsEnabled) {
+                    LabeledSlider(
+                        label = "Ghost Saturation",
+                        valueText = "${(config.wrapGhostSaturation * 100f).roundToInt()}%",
+                        value = config.wrapGhostSaturation,
+                        range = 0.0f..1.0f,
+                        onValueChange = onWrapGhostSaturationChange,
+                        testTag = "slider_ghost_saturation",
+                    )
+                    LabeledSlider(
+                        label = "Ghost Brightness",
+                        valueText = "${(config.wrapGhostBrightness * 100f).roundToInt()}%",
+                        value = config.wrapGhostBrightness,
+                        range = 0.20f..1.0f,
+                        onValueChange = onWrapGhostBrightnessChange,
+                        testTag = "slider_ghost_brightness",
+                    )
+                    LabeledSlider(
+                        label = "Ghost Fade Distance",
+                        valueText = "${(config.wrapGhostFadeFraction * 100f).roundToInt()}%",
+                        value = config.wrapGhostFadeFraction,
+                        range = 0.15f..1.0f,
+                        onValueChange = onWrapGhostFadeFractionChange,
+                        testTag = "slider_ghost_fade",
                     )
                 }
             }

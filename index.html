@@ -838,7 +838,7 @@
     <div class="top-actions" style="flex-wrap:wrap; justify-content:flex-end; gap:6px;">
       <button id="toggleGpuBtn" class="pill-btn" style="height:44px; padding:0 11px; border-radius:22px; white-space:nowrap;" title="Toggle WebGPU Acceleration" aria-label="Toggle WebGPU Acceleration">CPU</button>
       <a id="downloadApkBtn" class="pill-btn active-emerald" href="https://github.com/lmbpanzo-svg/Myles-code/releases/download/latest-apk/app-debug.apk" target="_blank" rel="noopener" style="text-decoration:none; height:44px; padding:0 11px; border-radius:22px; white-space:nowrap;" title="Download Full Android App (APK)" aria-label="Download Full Android App">⬇ Full App</a>
-      <button id="toggleTrailsBtn" class="icon-circle active" title="Toggle Motion Trails" aria-label="Toggle Motion Trails">✦</button>
+      <button id="toggleTrailsBtn" class="icon-circle" title="Toggle Motion Trails" aria-label="Toggle Motion Trails">✦</button>
       <button id="toggleHudBtn" class="icon-circle" title="Show/Hide HUD" aria-label="Show/Hide HUD">👁</button>
     </div>
   </div>
@@ -1055,6 +1055,27 @@
           <button class="pill-btn active-cyan" id="btnWrapMode">Wraparound</button>
           <button class="pill-btn" id="btnBounceMode">Bounce Walls</button>
         </div>
+        <label class="switch-row" id="wrapGhostsRow">
+          <div>
+            <div>Wrap Edge Ghosts</div>
+            <div class="switch-sub">Faded preview of opposite-side particles past the border</div>
+          </div>
+          <input type="checkbox" id="chkWrapGhosts" checked />
+        </label>
+        <div id="ghostControls" style="display:flex; flex-direction:column; gap:10px;">
+          <div class="slider-row">
+            <div class="slider-labels"><span>Ghost Saturation</span><span class="slider-val" id="valGhostSat">60%</span></div>
+            <input type="range" id="slGhostSat" min="0" max="1" step="0.02" value="0.60" />
+          </div>
+          <div class="slider-row">
+            <div class="slider-labels"><span>Ghost Brightness</span><span class="slider-val" id="valGhostBri">68%</span></div>
+            <input type="range" id="slGhostBri" min="0.20" max="1" step="0.02" value="0.68" />
+          </div>
+          <div class="slider-row">
+            <div class="slider-labels"><span>Ghost Fade Distance</span><span class="slider-val" id="valGhostFade">45%</span></div>
+            <input type="range" id="slGhostFade" min="0.15" max="1" step="0.02" value="0.45" />
+          </div>
+        </div>
         <div class="chip-row" id="spawnChips"></div>
         <button class="pill-btn active-cyan" id="btnRespawnNow" style="justify-content:center; padding:10px;">↻ Respawn Particles</button>
       </div>
@@ -1071,9 +1092,9 @@
         </label>
         <label class="switch-row">
           <span>Motion Trails</span>
-          <input type="checkbox" id="chkTrails" checked />
+          <input type="checkbox" id="chkTrails" />
         </label>
-        <div class="slider-row" id="trailLengthRow">
+        <div class="slider-row" id="trailLengthRow" style="display:none;">
           <div class="slider-labels"><span>Trail Length</span><span class="slider-val" id="valTrailLen">80%</span></div>
           <input type="range" id="slTrailLen" min="0.40" max="0.95" step="0.01" value="0.80" />
         </div>
@@ -1412,8 +1433,12 @@
         frictionHalfLife: 0.045,
         timeScale: 1.0,
         boundaryMode: 'WRAP',
+        wrapGhostsEnabled: true,
+        wrapGhostSaturation: 0.60,
+        wrapGhostBrightness: 0.68,
+        wrapGhostFadeFraction: 0.45,
         spawnPattern: 'UNIFORM',
-        trailsEnabled: true,
+        trailsEnabled: false,
         trailPersistence: 0.80,
         glowEnabled: true,
         particleRadius: 4.2,
@@ -2005,7 +2030,10 @@
         lastGridCells: 0,
         simData: new ArrayBuffer(128),
         matData: new Float32Array(16 * 4 * 3),
-        renData: new Float32Array(12),
+        renData: new Float32Array(16),
+        ghostParamsBufs: [],
+        ghostBindGroups: [],
+        ghostData: new Float32Array(16),
         colData: new Float32Array(MAX_SPECIES * 4),
       };
       webGpu.simF32 = new Float32Array(webGpu.simData);
@@ -2075,6 +2103,13 @@
         uPanY: null,
         uPointSizePx: null,
         uGlowOn: null,
+        uWorldW: null,
+        uWorldH: null,
+        uGhostOffset: null,
+        uGhostFadeRange: null,
+        uGhostSat: null,
+        uGhostBri: null,
+        uGhostOn: null,
         maxPointSize: 64,
       };
 
@@ -2089,23 +2124,53 @@
         uniform float uPanX;
         uniform float uPanY;
         uniform float uPointSizePx;
+        uniform float uWorldW;
+        uniform float uWorldH;
+        uniform vec2 uGhostOffset;
+        uniform float uGhostFadeRange;
+        uniform float uGhostSat;
+        uniform float uGhostBri;
+        uniform int uGhostOn;
         out vec3 vColor;
+        out float vAlphaScale;
         void main() {
+          vec2 p = aPos + uGhostOffset;
+          if (uGhostOn != 0) {
+            float outX = max(0.0, max(-p.x, p.x - uWorldW));
+            float outY = max(0.0, max(-p.y, p.y - uWorldH));
+            float dist = sqrt(outX * outX + outY * outY);
+            if (dist >= uGhostFadeRange) {
+              gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+              gl_PointSize = 0.0;
+              vColor = vec3(0.0);
+              vAlphaScale = 0.0;
+              return;
+            }
+            float t = dist / uGhostFadeRange;
+            float fade = (1.0 - t) * (1.0 - t);
+            vec3 baseCol = uColors[clamp(int(aType + 0.5), 0, 7)];
+            float lum = dot(baseCol, vec3(0.299, 0.587, 0.114));
+            vColor = mix(vec3(lum), baseCol, uGhostSat) * uGhostBri;
+            vAlphaScale = fade * 0.78;
+          } else {
+            vColor = uColors[clamp(int(aType + 0.5), 0, 7)];
+            vAlphaScale = 1.0;
+          }
           float cx = uCanvasW * 0.5;
           float cy = uCanvasH * 0.5;
-          float sx = (aPos.x * uBaseScale - cx) * uCameraZoom + cx + uPanX;
-          float sy = (aPos.y * uBaseScale - cy) * uCameraZoom + cy + uPanY;
+          float sx = (p.x * uBaseScale - cx) * uCameraZoom + cx + uPanX;
+          float sy = (p.y * uBaseScale - cy) * uCameraZoom + cy + uPanY;
           float ndcX = (sx / uCanvasW) * 2.0 - 1.0;
           float ndcY = 1.0 - (sy / uCanvasH) * 2.0;
           gl_Position = vec4(ndcX, ndcY, 0.0, 1.0);
           gl_PointSize = max(1.5, uPointSizePx);
-          vColor = uColors[clamp(int(aType + 0.5), 0, 7)];
         }
       `;
 
       const GL2_FRAG = `#version 300 es
         precision mediump float;
         in vec3 vColor;
+        in float vAlphaScale;
         uniform int uGlowOn;
         out vec4 fragColor;
         void main() {
@@ -2115,10 +2180,10 @@
           if (uGlowOn != 0) {
             float core = 1.0 - smoothstep(0.33, 0.41, r);
             float halo = (1.0 - smoothstep(0.32, 1.0, r)) * 0.24;
-            float a = clamp(core + halo, 0.0, 1.0);
+            float a = clamp(core + halo, 0.0, 1.0) * vAlphaScale;
             fragColor = vec4(vColor * a, a);
           } else {
-            float a = 1.0 - smoothstep(0.78, 1.0, r);
+            float a = (1.0 - smoothstep(0.78, 1.0, r)) * vAlphaScale;
             fragColor = vec4(vColor * a, a);
           }
         }
@@ -2185,6 +2250,13 @@
           webGl2.uPanY = gl.getUniformLocation(prog, 'uPanY');
           webGl2.uPointSizePx = gl.getUniformLocation(prog, 'uPointSizePx');
           webGl2.uGlowOn = gl.getUniformLocation(prog, 'uGlowOn');
+          webGl2.uWorldW = gl.getUniformLocation(prog, 'uWorldW');
+          webGl2.uWorldH = gl.getUniformLocation(prog, 'uWorldH');
+          webGl2.uGhostOffset = gl.getUniformLocation(prog, 'uGhostOffset');
+          webGl2.uGhostFadeRange = gl.getUniformLocation(prog, 'uGhostFadeRange');
+          webGl2.uGhostSat = gl.getUniformLocation(prog, 'uGhostSat');
+          webGl2.uGhostBri = gl.getUniformLocation(prog, 'uGhostBri');
+          webGl2.uGhostOn = gl.getUniformLocation(prog, 'uGhostOn');
           gl.enable(gl.BLEND);
           gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
           gl.clearColor(6 / 255, 10 / 255, 20 / 255, 1);
@@ -2249,7 +2321,11 @@
         gl.uniform1f(webGl2.uPanX, state.cameraPanX);
         gl.uniform1f(webGl2.uPanY, state.cameraPanY);
         gl.uniform1f(webGl2.uPointSizePx, ptSize);
-        gl.uniform1i(webGl2.uGlowOn, glowOn ? 1 : 0);
+        gl.uniform1f(webGl2.uWorldW, state.worldW);
+        gl.uniform1f(webGl2.uWorldH, state.worldH);
+        gl.uniform1f(webGl2.uGhostFadeRange, Math.max(120, Math.min(state.worldW, state.worldH) * state.wrapGhostFadeFraction));
+        gl.uniform1f(webGl2.uGhostSat, state.wrapGhostSaturation);
+        gl.uniform1f(webGl2.uGhostBri, state.wrapGhostBrightness);
 
         gl.bindBuffer(gl.ARRAY_BUFFER, webGl2.posBuf);
         gl.bufferData(gl.ARRAY_BUFFER, pa.subarray(0, n * 2), gl.STREAM_DRAW);
@@ -2261,6 +2337,23 @@
         gl.enableVertexAttribArray(1);
         gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 0, 0);
 
+        if (state.boundaryMode === 'WRAP' && state.wrapGhostsEnabled) {
+          gl.uniform1i(webGl2.uGlowOn, 0);
+          gl.uniform1i(webGl2.uGhostOn, 1);
+          gl.uniform1f(webGl2.uPointSizePx, Math.min(webGl2.maxPointSize, Math.max(2.0, coreDiam)));
+          for (let ty = -1; ty <= 1; ty++) {
+            for (let tx = -1; tx <= 1; tx++) {
+              if (tx === 0 && ty === 0) continue;
+              gl.uniform2f(webGl2.uGhostOffset, tx * state.worldW, ty * state.worldH);
+              gl.drawArrays(gl.POINTS, 0, n);
+            }
+          }
+          gl.uniform1f(webGl2.uPointSizePx, ptSize);
+        }
+
+        gl.uniform1i(webGl2.uGlowOn, glowOn ? 1 : 0);
+        gl.uniform1i(webGl2.uGhostOn, 0);
+        gl.uniform2f(webGl2.uGhostOffset, 0, 0);
         gl.drawArrays(gl.POINTS, 0, n);
       }
 
@@ -2522,12 +2615,14 @@
         struct RenderParams {
           canvasW: f32, canvasH: f32, baseScale: f32, cameraZoom: f32,
           panX: f32, panY: f32, radiusWorld: f32, glowOn: f32,
-          worldW: f32, worldH: f32, pad0: f32, pad1: f32,
+          worldW: f32, worldH: f32, tileOx: f32, tileOy: f32,
+          ghostFadeRange: f32, ghostOn: f32, ghostSat: f32, ghostBri: f32,
         };
         struct VsOut {
           @builtin(position) pos: vec4<f32>,
           @location(0) local: vec2<f32>,
           @location(1) color: vec3<f32>,
+          @location(2) alphaScale: f32,
         };
         @group(0) @binding(0) var<uniform> rp: RenderParams;
         @group(0) @binding(1) var<uniform> colors: array<vec4<f32>, 8>;
@@ -2543,7 +2638,27 @@
             vec2<f32>(-1.0,  1.0), vec2<f32>( 1.0, -1.0), vec2<f32>( 1.0,  1.0),
           );
           let c = corners[vid];
-          let p = posVel.xy;
+          let p = posVel.xy + vec2<f32>(rp.tileOx, rp.tileOy);
+          var col = colors[pType & 7u].xyz;
+          var alphaScale: f32 = 1.0;
+          if (rp.ghostOn > 0.5) {
+            let outX = max(0.0, max(-p.x, p.x - rp.worldW));
+            let outY = max(0.0, max(-p.y, p.y - rp.worldH));
+            let dist = sqrt(outX * outX + outY * outY);
+            if (dist >= rp.ghostFadeRange) {
+              var dead: VsOut;
+              dead.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+              dead.local = vec2<f32>(2.0, 2.0);
+              dead.color = vec3<f32>(0.0, 0.0, 0.0);
+              dead.alphaScale = 0.0;
+              return dead;
+            }
+            let t = dist / rp.ghostFadeRange;
+            let fade = (1.0 - t) * (1.0 - t);
+            let lum = dot(col, vec3<f32>(0.299, 0.587, 0.114));
+            col = mix(vec3<f32>(lum), col, rp.ghostSat) * rp.ghostBri;
+            alphaScale = fade * 0.78;
+          }
           let cx = rp.canvasW * 0.5;
           let cy = rp.canvasH * 0.5;
           let worldScale = rp.baseScale * rp.cameraZoom;
@@ -2556,7 +2671,8 @@
           var out: VsOut;
           out.pos = vec4<f32>(ndcX, ndcY, 0.0, 1.0);
           out.local = c;
-          out.color = colors[pType & 7u].xyz;
+          out.color = col;
+          out.alphaScale = alphaScale;
           return out;
         }
 
@@ -2568,10 +2684,10 @@
             // WGSL smoothstep requires low < high; invert with 1.0 - smoothstep(...)
             let core = 1.0 - smoothstep(0.33, 0.41, r);
             let halo = (1.0 - smoothstep(0.32, 1.0, r)) * 0.24;
-            let a = clamp(core + halo, 0.0, 1.0);
+            let a = clamp(core + halo, 0.0, 1.0) * in.alphaScale;
             return vec4<f32>(in.color * a, a);
           } else {
-            let a = 1.0 - smoothstep(0.78, 1.0, r);
+            let a = (1.0 - smoothstep(0.78, 1.0, r)) * in.alphaScale;
             return vec4<f32>(in.color * a, a);
           }
         }
@@ -2600,7 +2716,7 @@
           size: 256 * 16,
           usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
         });
-        const testRp = new Float32Array([16, 16, 1, 1, 0, 0, 6, 0, 16, 16, 0, 0]);
+        const testRp = new Float32Array([16, 16, 1, 1, 0, 0, 6, 0, 16, 16, 0, 0, 120, 0, 0.60, 0.68]);
         const testCol = new Float32Array(MAX_SPECIES * 4);
         testCol.fill(1);
         const testPart = new Float32Array([8, 8, 0, 0]);
@@ -2751,7 +2867,11 @@
           const bufUsageP = GPUBufferUsage.STORAGE | GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
           webGpu.simParamsBuf = device.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
           webGpu.matricesBuf = device.createBuffer({ size: webGpu.matData.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-          webGpu.renderParamsBuf = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+          webGpu.renderParamsBuf = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+          webGpu.ghostParamsBufs = [];
+          for (let g = 0; g < 8; g++) {
+            webGpu.ghostParamsBufs.push(device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
+          }
           webGpu.colorsBuf = device.createBuffer({ size: webGpu.colData.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
 
           webGpu.particlesA = device.createBuffer({ size: PC_MAX_PARTICLES * 16, usage: bufUsageP });
@@ -2871,6 +2991,15 @@
               { binding: 1, resource: { buffer: webGpu.colorsBuf } },
             ],
           });
+          webGpu.ghostBindGroups = webGpu.ghostParamsBufs.map((buf) =>
+            device.createBindGroup({
+              layout: webGpu.renderPipeline.getBindGroupLayout(0),
+              entries: [
+                { binding: 0, resource: { buffer: buf } },
+                { binding: 1, resource: { buffer: webGpu.colorsBuf } },
+              ],
+            })
+          );
 
           const valErr = await device.popErrorScope();
           if (valErr) throw new Error(valErr.message || 'WebGPU validation failed');
@@ -3025,11 +3154,34 @@
         const minWorldR = (0.9 * dprRender) / Math.max(0.005, baseScale * state.cameraZoom);
         const worldR = Math.max(minWorldR, (state.particleRadius * dprRender) / Math.max(0.01, refScale));
 
+        const fadeRange = Math.max(120, Math.min(w, h) * state.wrapGhostFadeFraction);
         webGpu.renData[0] = cw; webGpu.renData[1] = ch; webGpu.renData[2] = baseScale; webGpu.renData[3] = state.cameraZoom;
         webGpu.renData[4] = state.cameraPanX; webGpu.renData[5] = state.cameraPanY;
         webGpu.renData[6] = worldR; webGpu.renData[7] = state.glowEnabled && n <= 30000 ? 1 : 0;
         webGpu.renData[8] = w; webGpu.renData[9] = h;
+        webGpu.renData[10] = 0; webGpu.renData[11] = 0;
+        webGpu.renData[12] = fadeRange; webGpu.renData[13] = 0;
+        webGpu.renData[14] = state.wrapGhostSaturation; webGpu.renData[15] = state.wrapGhostBrightness;
         dev.queue.writeBuffer(webGpu.renderParamsBuf, 0, webGpu.renData);
+
+        const drawGhosts = state.boundaryMode === 'WRAP' && state.wrapGhostsEnabled && webGpu.ghostBindGroups.length === 8;
+        if (drawGhosts) {
+          let gIdx = 0;
+          for (let ty = -1; ty <= 1; ty++) {
+            for (let tx = -1; tx <= 1; tx++) {
+              if (tx === 0 && ty === 0) continue;
+              const gd = webGpu.ghostData;
+              gd.set(webGpu.renData);
+              gd[7] = 0; // crisp desaturated disk for ghosts
+              gd[10] = tx * w;
+              gd[11] = ty * h;
+              gd[12] = fadeRange;
+              gd[13] = 1;
+              dev.queue.writeBuffer(webGpu.ghostParamsBufs[gIdx], 0, gd);
+              gIdx++;
+            }
+          }
+        }
 
         const encoder = dev.createCommandEncoder();
         if (doStep) {
@@ -3065,10 +3217,17 @@
             storeOp: 'store',
           }],
         });
+        const activeVertBuf = webGpu.pingPong === 0 ? webGpu.particlesA : webGpu.particlesB;
         rPass.setPipeline(webGpu.renderPipeline);
-        rPass.setBindGroup(0, webGpu.bindRender);
-        rPass.setVertexBuffer(0, webGpu.pingPong === 0 ? webGpu.particlesA : webGpu.particlesB);
+        rPass.setVertexBuffer(0, activeVertBuf);
         rPass.setVertexBuffer(1, webGpu.typesBuf);
+        if (drawGhosts) {
+          for (let gIdx = 0; gIdx < 8; gIdx++) {
+            rPass.setBindGroup(0, webGpu.ghostBindGroups[gIdx]);
+            rPass.draw(6, n, 0, 0);
+          }
+        }
+        rPass.setBindGroup(0, webGpu.bindRender);
         rPass.draw(6, n, 0, 0);
         rPass.end();
 
@@ -3083,17 +3242,15 @@
         const cy = ch * 0.5;
         const sCount = state.speciesCount;
         ctx.clearRect(0, 0, cw, ch);
-        if (state.boundaryMode === 'BOUNCE' || state.cameraZoom !== 1 || state.cameraPanX !== 0 || state.cameraPanY !== 0) {
-          ctx.save();
-          ctx.translate(cx + state.cameraPanX, cy + state.cameraPanY);
-          ctx.scale(state.cameraZoom, state.cameraZoom);
-          ctx.translate(-cx, -cy);
-          ctx.scale(baseScale, baseScale);
-          ctx.strokeStyle = 'rgba(34, 51, 84, 0.75)';
-          ctx.lineWidth = 2 / baseScale;
-          ctx.strokeRect(0, 0, state.worldW, state.worldH);
-          ctx.restore();
-        }
+        ctx.save();
+        ctx.translate(cx + state.cameraPanX, cy + state.cameraPanY);
+        ctx.scale(state.cameraZoom, state.cameraZoom);
+        ctx.translate(-cx, -cy);
+        ctx.scale(baseScale, baseScale);
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2 / baseScale;
+        ctx.strokeRect(0, 0, state.worldW, state.worldH);
+        ctx.restore();
         const showBrushPreview = state.brushSettingsOpen && !state.activeSheet && state.showHud;
         if ((touch.active || showBrushPreview) && state.activeTool !== 'PAN_ZOOM') {
           const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -3169,17 +3326,15 @@
             }
           }
           ctx.putImageData(fastImageData, 0, 0);
-          if (state.boundaryMode === 'BOUNCE' || state.cameraZoom !== 1 || state.cameraPanX !== 0 || state.cameraPanY !== 0) {
-            ctx.save();
-            ctx.translate(cx + state.cameraPanX, cy + state.cameraPanY);
-            ctx.scale(state.cameraZoom, state.cameraZoom);
-            ctx.translate(-cx, -cy);
-            ctx.scale(baseScale, baseScale);
-            ctx.strokeStyle = 'rgba(34, 51, 84, 0.75)';
-            ctx.lineWidth = 2 / baseScale;
-            ctx.strokeRect(0, 0, state.worldW, state.worldH);
-            ctx.restore();
-          }
+          ctx.save();
+          ctx.translate(cx + state.cameraPanX, cy + state.cameraPanY);
+          ctx.scale(state.cameraZoom, state.cameraZoom);
+          ctx.translate(-cx, -cy);
+          ctx.scale(baseScale, baseScale);
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 2 / baseScale;
+          ctx.strokeRect(0, 0, state.worldW, state.worldH);
+          ctx.restore();
         } else {
           speciesCounts.fill(0, 0, sCount);
           for (let i = 0; i < n; i++) {
@@ -3255,10 +3410,70 @@
         ctx.translate(-cx, -cy);
         ctx.scale(baseScale, baseScale);
 
-        if (state.boundaryMode === 'BOUNCE' || state.cameraZoom !== 1 || state.cameraPanX !== 0 || state.cameraPanY !== 0) {
-          ctx.strokeStyle = 'rgba(34, 51, 84, 0.75)';
-          ctx.lineWidth = 2 / baseScale;
-          ctx.strokeRect(0, 0, state.worldW, state.worldH);
+        if (state.boundaryMode === 'WRAP' && state.wrapGhostsEnabled && n <= 30000) {
+          const wW = state.worldW, wH = state.worldH;
+          const fadeRange = Math.max(120, Math.min(wW, wH) * state.wrapGhostFadeFraction);
+          const gSat = state.wrapGhostSaturation;
+          const gBri = state.wrapGhostBrightness;
+          const bandAlphas = [0.76, 0.52, 0.30, 0.13];
+          const bandCount = bandAlphas.length;
+          for (let s = 0; s < sCount; s++) {
+            const count = speciesCounts[s];
+            if (!count) continue;
+            const clean = (speciesColors[s] || '#FFFFFF').replace('#', '');
+            const r0 = parseInt(clean.slice(0, 2), 16);
+            const g0 = parseInt(clean.slice(2, 4), 16);
+            const b0 = parseInt(clean.slice(4, 6), 16);
+            const rf = (Number.isFinite(r0) ? r0 : 255) / 255;
+            const gf = (Number.isFinite(g0) ? g0 : 255) / 255;
+            const bf = (Number.isFinite(b0) ? b0 : 255) / 255;
+            const lum = 0.299 * rf + 0.587 * gf + 0.114 * bf;
+            const gr = Math.round(Math.min(255, Math.max(0, (lum + (rf - lum) * gSat) * gBri * 255)));
+            const gg = Math.round(Math.min(255, Math.max(0, (lum + (gf - lum) * gSat) * gBri * 255)));
+            const gb = Math.round(Math.min(255, Math.max(0, (lum + (bf - lum) * gSat) * gBri * 255)));
+            const bandsX = [[], [], [], []];
+            const bandsY = [[], [], [], []];
+            const bx = speciesBucketsX[s], by = speciesBucketsY[s];
+            for (let k = 0; k < count; k++) {
+              const px = bx[k], py = by[k];
+              const nearL = px < fadeRange;
+              const nearR = wW - px < fadeRange;
+              const nearT = py < fadeRange;
+              const nearB = wH - py < fadeRange;
+              if (!nearL && !nearR && !nearT && !nearB) continue;
+              for (let ty = -1; ty <= 1; ty++) {
+                if (ty === -1 && !nearB) continue;
+                if (ty === 1 && !nearT) continue;
+                const gy = py + ty * wH;
+                const outY = Math.max(0, Math.max(-gy, gy - wH));
+                for (let tx = -1; tx <= 1; tx++) {
+                  if (tx === 0 && ty === 0) continue;
+                  if (tx === -1 && !nearR) continue;
+                  if (tx === 1 && !nearL) continue;
+                  const gx = px + tx * wW;
+                  const outX = Math.max(0, Math.max(-gx, gx - wW));
+                  const dist = Math.hypot(outX, outY);
+                  if (dist >= fadeRange) continue;
+                  const bi = Math.min(bandCount - 1, Math.floor((dist / fadeRange) * bandCount));
+                  bandsX[bi].push(gx);
+                  bandsY[bi].push(gy);
+                }
+              }
+            }
+            ctx.fillStyle = `rgb(${gr},${gg},${gb})`;
+            for (let bi = 0; bi < bandCount; bi++) {
+              const lx = bandsX[bi];
+              if (!lx.length) continue;
+              const ly = bandsY[bi];
+              ctx.globalAlpha = bandAlphas[bi];
+              ctx.beginPath();
+              for (let m = 0; m < lx.length; m++) {
+                ctx.moveTo(lx[m] + worldR, ly[m]);
+                ctx.arc(lx[m], ly[m], worldR, 0, Math.PI * 2);
+              }
+              ctx.fill();
+            }
+          }
         }
 
         if (state.glowEnabled) {
@@ -3293,6 +3508,10 @@
           }
           ctx.fill();
         }
+
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2 / baseScale;
+        ctx.strokeRect(0, 0, state.worldW, state.worldH);
         ctx.restore();
         }
 
@@ -4274,6 +4493,10 @@
       };
       document.getElementById('btnWrapMode').onclick = () => { state.boundaryMode = 'WRAP'; syncControlsFromState(); };
       document.getElementById('btnBounceMode').onclick = () => { state.boundaryMode = 'BOUNCE'; syncControlsFromState(); };
+      document.getElementById('chkWrapGhosts').onchange = (e) => { state.wrapGhostsEnabled = e.target.checked; syncControlsFromState(); };
+      document.getElementById('slGhostSat').oninput = (e) => { state.wrapGhostSaturation = parseFloat(e.target.value); syncControlsFromState(); };
+      document.getElementById('slGhostBri').oninput = (e) => { state.wrapGhostBrightness = parseFloat(e.target.value); syncControlsFromState(); };
+      document.getElementById('slGhostFade').oninput = (e) => { state.wrapGhostFadeFraction = parseFloat(e.target.value); syncControlsFromState(); };
       document.getElementById('slRadius').oninput = (e) => { state.particleRadius = parseFloat(e.target.value); syncControlsFromState(); };
       document.getElementById('chkGlow').onchange = (e) => { state.glowEnabled = e.target.checked; };
       document.getElementById('chkTrails').onchange = (e) => { state.trailsEnabled = e.target.checked; syncControlsFromState(); };
@@ -4477,6 +4700,15 @@
         }
         document.getElementById('btnWrapMode').className = 'pill-btn' + (state.boundaryMode === 'WRAP' ? ' active-cyan' : '');
         document.getElementById('btnBounceMode').className = 'pill-btn' + (state.boundaryMode === 'BOUNCE' ? ' active-cyan' : '');
+        document.getElementById('wrapGhostsRow').style.display = state.boundaryMode === 'WRAP' ? 'flex' : 'none';
+        document.getElementById('chkWrapGhosts').checked = state.wrapGhostsEnabled;
+        document.getElementById('ghostControls').style.display = (state.boundaryMode === 'WRAP' && state.wrapGhostsEnabled) ? 'flex' : 'none';
+        document.getElementById('valGhostSat').textContent = `${Math.round(state.wrapGhostSaturation * 100)}%`;
+        document.getElementById('slGhostSat').value = state.wrapGhostSaturation;
+        document.getElementById('valGhostBri').textContent = `${Math.round(state.wrapGhostBrightness * 100)}%`;
+        document.getElementById('slGhostBri').value = state.wrapGhostBrightness;
+        document.getElementById('valGhostFade').textContent = `${Math.round(state.wrapGhostFadeFraction * 100)}%`;
+        document.getElementById('slGhostFade').value = state.wrapGhostFadeFraction;
 
         document.getElementById('valRadius').textContent = `${state.particleRadius.toFixed(1)} px`;
         document.getElementById('slRadius').value = state.particleRadius;

@@ -281,9 +281,38 @@ uniform float uCameraZoom;
 uniform float uPanX;
 uniform float uPanY;
 uniform float uPointSizePx;
+uniform float uWorldW;
+uniform float uWorldH;
+uniform vec2 uGhostOffset;
+uniform float uGhostFadeRange;
+uniform float uGhostSat;
+uniform float uGhostBri;
+uniform int uGhostOn;
 out vec3 vColor;
+out float vAlphaScale;
 void main() {
-    vec2 p = particles[gl_VertexID].xy;
+    vec2 p = particles[gl_VertexID].xy + uGhostOffset;
+    if (uGhostOn != 0) {
+        float outX = max(0.0, max(-p.x, p.x - uWorldW));
+        float outY = max(0.0, max(-p.y, p.y - uWorldH));
+        float dist = sqrt(outX * outX + outY * outY);
+        if (dist >= uGhostFadeRange) {
+            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+            gl_PointSize = 0.0;
+            vColor = vec3(0.0);
+            vAlphaScale = 0.0;
+            return;
+        }
+        float t = dist / uGhostFadeRange;
+        float fade = (1.0 - t) * (1.0 - t);
+        vec3 baseCol = uColors[types[gl_VertexID] & 7];
+        float lum = dot(baseCol, vec3(0.299, 0.587, 0.114));
+        vColor = mix(vec3(lum), baseCol, uGhostSat) * uGhostBri;
+        vAlphaScale = fade * 0.78;
+    } else {
+        vColor = uColors[types[gl_VertexID] & 7];
+        vAlphaScale = 1.0;
+    }
     float cx = uCanvasW * 0.5;
     float cy = uCanvasH * 0.5;
     float sx = (p.x * uBaseScale - cx) * uCameraZoom + cx + uPanX;
@@ -292,13 +321,13 @@ void main() {
     float ndcY = 1.0 - (sy / uCanvasH) * 2.0;
     gl_Position = vec4(ndcX, ndcY, 0.0, 1.0);
     gl_PointSize = max(1.5, uPointSizePx);
-    vColor = uColors[types[gl_VertexID] & 7];
 }
 """
 
 private const val GLSL_FRAG = """#version 310 es
 precision mediump float;
 in vec3 vColor;
+in float vAlphaScale;
 uniform int uGlowOn;
 out vec4 fragColor;
 void main() {
@@ -310,11 +339,11 @@ void main() {
         // GLSL ES 3.10 requires edge0 < edge1 in smoothstep()
         float core = 1.0 - smoothstep(0.33, 0.41, r);
         float halo = (1.0 - smoothstep(0.32, 1.0, r)) * 0.24;
-        float a = clamp(core + halo, 0.0, 1.0);
+        float a = clamp(core + halo, 0.0, 1.0) * vAlphaScale;
         fragColor = vec4(vColor * a, a);
     } else {
         // Crisp solid disk matching CPU drawPoints diameter 1:1
-        float a = 1.0 - smoothstep(0.78, 1.0, r);
+        float a = (1.0 - smoothstep(0.78, 1.0, r)) * vAlphaScale;
         fragColor = vec4(vColor * a, a);
     }
 }
@@ -394,6 +423,13 @@ private class GpuParticleRenderer(
     private var uRendPanY = -1
     private var uRendPointSizePx = -1
     private var uRendGlowOn = -1
+    private var uRendWorldW = -1
+    private var uRendWorldH = -1
+    private var uRendGhostOffset = -1
+    private var uRendGhostFadeRange = -1
+    private var uRendGhostSat = -1
+    private var uRendGhostBri = -1
+    private var uRendGhostOn = -1
 
     private var pingPong = 0
     private var lastSyncVersion = -1L
@@ -521,6 +557,13 @@ private class GpuParticleRenderer(
         uRendPanY = GLES31.glGetUniformLocation(renderProg, "uPanY")
         uRendPointSizePx = GLES31.glGetUniformLocation(renderProg, "uPointSizePx")
         uRendGlowOn = GLES31.glGetUniformLocation(renderProg, "uGlowOn")
+        uRendWorldW = GLES31.glGetUniformLocation(renderProg, "uWorldW")
+        uRendWorldH = GLES31.glGetUniformLocation(renderProg, "uWorldH")
+        uRendGhostOffset = GLES31.glGetUniformLocation(renderProg, "uGhostOffset")
+        uRendGhostFadeRange = GLES31.glGetUniformLocation(renderProg, "uGhostFadeRange")
+        uRendGhostSat = GLES31.glGetUniformLocation(renderProg, "uGhostSat")
+        uRendGhostBri = GLES31.glGetUniformLocation(renderProg, "uGhostBri")
+        uRendGhostOn = GLES31.glGetUniformLocation(renderProg, "uGhostOn")
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -701,10 +744,34 @@ private class GpuParticleRenderer(
         GLES31.glUniform1f(uRendPanX, getCameraPanX())
         GLES31.glUniform1f(uRendPanY, getCameraPanY())
         GLES31.glUniform1f(uRendPointSizePx, pointSizePx)
-        GLES31.glUniform1i(uRendGlowOn, if (glowOn) 1 else 0)
+        GLES31.glUniform1f(uRendWorldW, worldW)
+        GLES31.glUniform1f(uRendWorldH, worldH)
+        val fadeRange = max(120f, min(worldW, worldH) * cfg.wrapGhostFadeFraction.coerceIn(0.15f, 1.0f))
+        GLES31.glUniform1f(uRendGhostFadeRange, fadeRange)
+        GLES31.glUniform1f(uRendGhostSat, cfg.wrapGhostSaturation.coerceIn(0f, 1f))
+        GLES31.glUniform1f(uRendGhostBri, cfg.wrapGhostBrightness.coerceIn(0.2f, 1f))
         GLES31.glBindVertexArray(vao)
         GLES31.glBindBufferBase(GLES31.GL_SHADER_STORAGE_BUFFER, 0, particlesBuf[pingPong])
         GLES31.glBindBufferBase(GLES31.GL_SHADER_STORAGE_BUFFER, 1, typesBuf)
+
+        // Draw faded low-saturation wrapped edge ghosts behind the main particles
+        if (cfg.boundaryMode == BoundaryMode.WRAP && cfg.wrapGhostsEnabled) {
+            GLES31.glUniform1i(uRendGlowOn, 0)
+            GLES31.glUniform1i(uRendGhostOn, 1)
+            GLES31.glUniform1f(uRendPointSizePx, coreDiameterPx.coerceIn(2.0f, maxPointSizePx))
+            for (ty in -1..1) {
+                for (tx in -1..1) {
+                    if (tx == 0 && ty == 0) continue
+                    GLES31.glUniform2f(uRendGhostOffset, tx * worldW, ty * worldH)
+                    GLES31.glDrawArrays(GLES31.GL_POINTS, 0, n)
+                }
+            }
+            GLES31.glUniform1f(uRendPointSizePx, pointSizePx)
+        }
+
+        GLES31.glUniform1i(uRendGlowOn, if (glowOn) 1 else 0)
+        GLES31.glUniform1i(uRendGhostOn, 0)
+        GLES31.glUniform2f(uRendGhostOffset, 0f, 0f)
         GLES31.glDrawArrays(GLES31.GL_POINTS, 0, n)
 
         if (playing) {
