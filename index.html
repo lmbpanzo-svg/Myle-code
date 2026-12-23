@@ -1536,7 +1536,7 @@
 
       // Canvases
       const canvas = document.getElementById('simCanvas');
-      const ctx = canvas.getContext('2d', { alpha: false });
+      const ctx = canvas.getContext('2d', { alpha: true });
       const trailCanvas = document.createElement('canvas');
       const trailCtx = trailCanvas.getContext('2d');
       let lastTrailZoom = 1, lastTrailPanX = 0, lastTrailPanY = 0, lastTrailWorldScale = 1, lastTrailWorldW = 1000, lastTrailWorldH = 1000;
@@ -2216,9 +2216,12 @@
         }
         for (let s = 0; s < MAX_SPECIES; s++) {
           const clean = (speciesColors[s] || '#FFFFFF').replace('#', '');
-          webGl2.colArr[s * 3] = (parseInt(clean.slice(0, 2), 16) || 255) / 255;
-          webGl2.colArr[s * 3 + 1] = (parseInt(clean.slice(2, 4), 16) || 255) / 255;
-          webGl2.colArr[s * 3 + 2] = (parseInt(clean.slice(4, 6), 16) || 255) / 255;
+          const r = parseInt(clean.slice(0, 2), 16);
+          const g = parseInt(clean.slice(2, 4), 16);
+          const b = parseInt(clean.slice(4, 6), 16);
+          webGl2.colArr[s * 3] = (Number.isFinite(r) ? r : 255) / 255;
+          webGl2.colArr[s * 3 + 1] = (Number.isFinite(g) ? g : 255) / 255;
+          webGl2.colArr[s * 3 + 2] = (Number.isFinite(b) ? b : 255) / 255;
         }
         const baseScale = cw / Math.max(1, state.worldW);
         const dprR = Math.min(window.devicePixelRatio || 1, 2);
@@ -2941,9 +2944,12 @@
         // Pack species colors
         for (let s = 0; s < MAX_SPECIES; s++) {
           const clean = (speciesColors[s] || '#FFFFFF').replace('#', '');
-          webGpu.colData[s * 4] = (parseInt(clean.slice(0, 2), 16) || 255) / 255;
-          webGpu.colData[s * 4 + 1] = (parseInt(clean.slice(2, 4), 16) || 255) / 255;
-          webGpu.colData[s * 4 + 2] = (parseInt(clean.slice(4, 6), 16) || 255) / 255;
+          const r = parseInt(clean.slice(0, 2), 16);
+          const g = parseInt(clean.slice(2, 4), 16);
+          const b = parseInt(clean.slice(4, 6), 16);
+          webGpu.colData[s * 4] = (Number.isFinite(r) ? r : 255) / 255;
+          webGpu.colData[s * 4 + 1] = (Number.isFinite(g) ? g : 255) / 255;
+          webGpu.colData[s * 4 + 2] = (Number.isFinite(b) ? b : 255) / 255;
           webGpu.colData[s * 4 + 3] = 1;
         }
         dev.queue.writeBuffer(webGpu.colorsBuf, 0, webGpu.colData);
