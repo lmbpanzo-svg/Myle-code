@@ -741,8 +741,10 @@ private class GpuParticleRenderer(
         GLES31.glUniform1f(uRendCanvasH, ch)
         GLES31.glUniform1f(uRendBaseScale, baseScale)
         GLES31.glUniform1f(uRendCameraZoom, zoom)
-        GLES31.glUniform1f(uRendPanX, getCameraPanX())
-        GLES31.glUniform1f(uRendPanY, getCameraPanY())
+        val panX = getCameraPanX()
+        val panY = getCameraPanY()
+        GLES31.glUniform1f(uRendPanX, panX)
+        GLES31.glUniform1f(uRendPanY, panY)
         GLES31.glUniform1f(uRendPointSizePx, pointSizePx)
         GLES31.glUniform1f(uRendWorldW, worldW)
         GLES31.glUniform1f(uRendWorldH, worldH)
@@ -754,19 +756,37 @@ private class GpuParticleRenderer(
         GLES31.glBindBufferBase(GLES31.GL_SHADER_STORAGE_BUFFER, 0, particlesBuf[pingPong])
         GLES31.glBindBufferBase(GLES31.GL_SHADER_STORAGE_BUFFER, 1, typesBuf)
 
-        // Draw faded low-saturation wrapped edge ghosts behind the main particles
-        if (cfg.boundaryMode == BoundaryMode.WRAP && cfg.wrapGhostsEnabled) {
-            GLES31.glUniform1i(uRendGlowOn, 0)
-            GLES31.glUniform1i(uRendGhostOn, 1)
-            GLES31.glUniform1f(uRendPointSizePx, coreDiameterPx.coerceIn(2.0f, maxPointSizePx))
-            for (ty in -1..1) {
-                for (tx in -1..1) {
-                    if (tx == 0 && ty == 0) continue
-                    GLES31.glUniform2f(uRendGhostOffset, tx * worldW, ty * worldH)
-                    GLES31.glDrawArrays(GLES31.GL_POINTS, 0, n)
+        // Draw faded low-saturation wrapped edge ghosts only for tiles visible outside the border
+        if (cfg.boundaryMode == BoundaryMode.WRAP && cfg.wrapGhostsEnabled && n <= 40_000) {
+            val invZoom = 1f / zoom.coerceAtLeast(0.01f)
+            val invBase = 1f / baseScale.coerceAtLeast(0.0001f)
+            val cx = cw * 0.5f
+            val cy = ch * 0.5f
+            val visMinX = ((-cx - panX) * invZoom + cx) * invBase
+            val visMaxX = ((cw - cx - panX) * invZoom + cx) * invBase
+            val visMinY = ((-cy - panY) * invZoom + cy) * invBase
+            val visMaxY = ((ch - cy - panY) * invZoom + cy) * invBase
+            val showL = visMinX < -1f
+            val showR = visMaxX > worldW + 1f
+            val showT = visMinY < -1f
+            val showB = visMaxY > worldH + 1f
+            if (showL || showR || showT || showB) {
+                GLES31.glUniform1i(uRendGlowOn, 0)
+                GLES31.glUniform1i(uRendGhostOn, 1)
+                GLES31.glUniform1f(uRendPointSizePx, coreDiameterPx.coerceIn(2.0f, maxPointSizePx))
+                for (ty in -1..1) {
+                    if (ty == -1 && !showT) continue
+                    if (ty == 1 && !showB) continue
+                    for (tx in -1..1) {
+                        if (tx == 0 && ty == 0) continue
+                        if (tx == -1 && !showL) continue
+                        if (tx == 1 && !showR) continue
+                        GLES31.glUniform2f(uRendGhostOffset, tx * worldW, ty * worldH)
+                        GLES31.glDrawArrays(GLES31.GL_POINTS, 0, n)
+                    }
                 }
+                GLES31.glUniform1f(uRendPointSizePx, pointSizePx)
             }
-            GLES31.glUniform1f(uRendPointSizePx, pointSizePx)
         }
 
         GLES31.glUniform1i(uRendGlowOn, if (glowOn) 1 else 0)

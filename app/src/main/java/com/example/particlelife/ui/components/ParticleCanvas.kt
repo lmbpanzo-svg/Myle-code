@@ -405,56 +405,67 @@ fun ParticleCanvas(
         native.scale(baseScale, baseScale)
 
         if (!transparentOverlay) {
-            // Draw faded low-saturation wraparound edge ghosts outside the border
+            // Draw faded low-saturation wraparound edge ghosts only for edges visible outside the border
             if (latestConfig.boundaryMode == BoundaryMode.WRAP && latestConfig.wrapGhostsEnabled && !highCountMode) {
-                val fadeFrac = latestConfig.wrapGhostFadeFraction.coerceIn(0.15f, 1.0f)
-                val fadeRange = max(120f, min(worldW, worldH) * fadeFrac)
-                val maxCap = ParticleEngine.MAX_PARTICLES * 2
-                for (s in 0 until sCount) {
-                    val count = uiSnapshot.speciesCounts[s]
-                    if (count <= 0) continue
-                    ghostBandCounts.fill(0)
-                    val pts = uiSnapshot.speciesPoints[s]
-                    for (k in 0 until count) {
-                        val px = pts[k * 2]
-                        val py = pts[k * 2 + 1]
-                        val nearL = px < fadeRange
-                        val nearR = worldW - px < fadeRange
-                        val nearT = py < fadeRange
-                        val nearB = worldH - py < fadeRange
-                        if (!nearL && !nearR && !nearT && !nearB) continue
+                val invZoom = 1f / cameraZoom.coerceAtLeast(0.01f)
+                val invBase = 1f / baseScale.coerceAtLeast(0.0001f)
+                val visMinX = ((-cx - cameraPanX) * invZoom + cx) * invBase
+                val visMaxX = ((canvasW - cx - cameraPanX) * invZoom + cx) * invBase
+                val visMinY = ((-cy - cameraPanY) * invZoom + cy) * invBase
+                val visMaxY = ((canvasH - cy - cameraPanY) * invZoom + cy) * invBase
+                val showL = visMinX < -1f
+                val showR = visMaxX > worldW + 1f
+                val showT = visMinY < -1f
+                val showB = visMaxY > worldH + 1f
+                if (showL || showR || showT || showB) {
+                    val fadeFrac = latestConfig.wrapGhostFadeFraction.coerceIn(0.15f, 1.0f)
+                    val fadeRange = max(120f, min(worldW, worldH) * fadeFrac)
+                    val maxCap = ParticleEngine.MAX_PARTICLES * 2
+                    for (s in 0 until sCount) {
+                        val count = uiSnapshot.speciesCounts[s]
+                        if (count <= 0) continue
+                        ghostBandCounts.fill(0)
+                        val pts = uiSnapshot.speciesPoints[s]
+                        for (k in 0 until count) {
+                            val px = pts[k * 2]
+                            val py = pts[k * 2 + 1]
+                            val nearL = showR && px < fadeRange
+                            val nearR = showL && worldW - px < fadeRange
+                            val nearT = showB && py < fadeRange
+                            val nearB = showT && worldH - py < fadeRange
+                            if (!nearL && !nearR && !nearT && !nearB) continue
 
-                        for (tileY in -1..1) {
-                            val oy = tileY * worldH
-                            if (tileY == -1 && !nearB) continue
-                            if (tileY == 1 && !nearT) continue
-                            val gy = py + oy
-                            val outY = max(0f, max(-gy, gy - worldH))
-                            for (tileX in -1..1) {
-                                if (tileX == 0 && tileY == 0) continue
-                                if (tileX == -1 && !nearR) continue
-                                if (tileX == 1 && !nearL) continue
-                                val gx = px + tileX * worldW
-                                val outX = max(0f, max(-gx, gx - worldW))
-                                val dist = sqrt(outX * outX + outY * outY)
-                                if (dist >= fadeRange) continue
-                                val band = ((dist / fadeRange) * GHOST_BANDS).toInt().coerceIn(0, GHOST_BANDS - 1)
-                                val idx = ghostBandCounts[band]
-                                if (idx + 2 <= maxCap) {
-                                    val arr = ghostBandPts[band]
-                                    arr[idx] = gx
-                                    arr[idx + 1] = gy
-                                    ghostBandCounts[band] = idx + 2
+                            for (tileY in -1..1) {
+                                if (tileY == -1 && !nearB) continue
+                                if (tileY == 1 && !nearT) continue
+                                val gy = py + tileY * worldH
+                                val outY = max(0f, max(-gy, gy - worldH))
+                                for (tileX in -1..1) {
+                                    if (tileX == 0 && tileY == 0) continue
+                                    if (tileX == -1 && !nearR) continue
+                                    if (tileX == 1 && !nearL) continue
+                                    val gx = px + tileX * worldW
+                                    val outX = max(0f, max(-gx, gx - worldW))
+                                    val dist = sqrt(outX * outX + outY * outY)
+                                    if (dist >= fadeRange) continue
+                                    val band = ((dist / fadeRange) * GHOST_BANDS).toInt().coerceIn(0, GHOST_BANDS - 1)
+                                    val idx = ghostBandCounts[band]
+                                    if (idx + 2 <= maxCap) {
+                                        val arr = ghostBandPts[band]
+                                        arr[idx] = gx
+                                        arr[idx + 1] = gy
+                                        ghostBandCounts[band] = idx + 2
+                                    }
                                 }
                             }
                         }
-                    }
-                    val gPaint = ghostPaints[s]
-                    for (b in 0 until GHOST_BANDS) {
-                        val floatCount = ghostBandCounts[b]
-                        if (floatCount > 0) {
-                            gPaint.alpha = GHOST_BAND_ALPHAS[b]
-                            native.drawPoints(ghostBandPts[b], 0, floatCount, gPaint)
+                        val gPaint = ghostPaints[s]
+                        for (b in 0 until GHOST_BANDS) {
+                            val floatCount = ghostBandCounts[b]
+                            if (floatCount > 0) {
+                                gPaint.alpha = GHOST_BAND_ALPHAS[b]
+                                native.drawPoints(ghostBandPts[b], 0, floatCount, gPaint)
+                            }
                         }
                     }
                 }

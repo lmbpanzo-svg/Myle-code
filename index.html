@@ -16,7 +16,7 @@
   <style>
     :root {
       --void: #060a14;
-      --surface: rgba(13, 21, 38, 0.90);
+      --surface: rgba(13, 21, 38, 0.95);
       --elevated: #152038;
       --outline: #223354;
       --text-primary: #f1f5f9;
@@ -42,6 +42,10 @@
       color: var(--text-primary);
       font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
       user-select: none;
+    }
+
+    button, .pill-btn, .icon-circle, .play-btn, .dock-btn, .close-btn, .brush-swatch, input[type="range"], input[type="checkbox"] {
+      touch-action: manipulation;
     }
 
     #gpuCanvas, #glCanvas {
@@ -104,7 +108,6 @@
       align-items: center;
       gap: 8px;
       background: var(--surface);
-      backdrop-filter: blur(14px);
       border: 1px solid var(--outline);
       border-radius: 18px;
       padding: 8px 13px;
@@ -136,7 +139,6 @@
       border-radius: 50%;
       border: 1px solid var(--outline);
       background: var(--surface);
-      backdrop-filter: blur(14px);
       color: var(--text-primary);
       display: inline-flex;
       align-items: center;
@@ -173,8 +175,7 @@
       max-width: 560px;
       max-height: 58vh;
       overflow-y: auto;
-      background: rgba(13, 21, 38, 0.94);
-      backdrop-filter: blur(18px);
+      background: rgba(13, 21, 38, 0.96);
       border: 1px solid var(--outline);
       border-radius: 22px;
       padding: 14px 16px;
@@ -233,7 +234,6 @@
     .pill-btn {
       border: 1px solid var(--outline);
       background: var(--surface);
-      backdrop-filter: blur(12px);
       color: var(--text-primary);
       border-radius: 14px;
       padding: 7px 11px;
@@ -254,8 +254,7 @@
     .brush-editor-card {
       width: 100%;
       max-width: 440px;
-      background: rgba(13, 21, 38, 0.94);
-      backdrop-filter: blur(18px);
+      background: rgba(13, 21, 38, 0.96);
       border: 1px solid var(--outline);
       border-radius: 18px;
       padding: 10px 14px;
@@ -337,7 +336,6 @@
       justify-content: space-evenly;
       align-items: center;
       background: var(--surface);
-      backdrop-filter: blur(16px);
       border: 1px solid var(--outline);
       border-radius: 22px;
       padding: 6px 8px;
@@ -461,8 +459,7 @@
     .modal-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(6, 10, 20, 0.72);
-      backdrop-filter: blur(8px);
+      background: rgba(6, 10, 20, 0.84);
       display: none;
       align-items: center;
       justify-content: center;
@@ -1496,6 +1493,9 @@
       const speciesBucketsX = Array.from({ length: MAX_SPECIES }, () => new Float32Array(MAX_PARTICLES));
       const speciesBucketsY = Array.from({ length: MAX_SPECIES }, () => new Float32Array(MAX_PARTICLES));
       const speciesCounts = new Int32Array(MAX_SPECIES);
+      const ghostBandX = Array.from({ length: 4 }, () => []);
+      const ghostBandY = Array.from({ length: 4 }, () => []);
+      const ghostRgbCache = Array.from({ length: MAX_SPECIES }, () => ({ hex: '', r: 1, g: 1, b: 1 }));
 
       // Direct pixel buffer for high-count PC Mode (200k+ particles)
       let fastImageData = null;
@@ -2337,18 +2337,35 @@
         gl.enableVertexAttribArray(1);
         gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 0, 0);
 
-        if (state.boundaryMode === 'WRAP' && state.wrapGhostsEnabled) {
-          gl.uniform1i(webGl2.uGlowOn, 0);
-          gl.uniform1i(webGl2.uGhostOn, 1);
-          gl.uniform1f(webGl2.uPointSizePx, Math.min(webGl2.maxPointSize, Math.max(2.0, coreDiam)));
-          for (let ty = -1; ty <= 1; ty++) {
-            for (let tx = -1; tx <= 1; tx++) {
-              if (tx === 0 && ty === 0) continue;
-              gl.uniform2f(webGl2.uGhostOffset, tx * state.worldW, ty * state.worldH);
-              gl.drawArrays(gl.POINTS, 0, n);
+        if (state.boundaryMode === 'WRAP' && state.wrapGhostsEnabled && n <= 40000) {
+          const invZoom = 1 / Math.max(0.01, state.cameraZoom);
+          const invBase = 1 / Math.max(0.0001, baseScale);
+          const cxGl = cw * 0.5, cyGl = ch * 0.5;
+          const visMinX = ((-cxGl - state.cameraPanX) * invZoom + cxGl) * invBase;
+          const visMaxX = ((cw - cxGl - state.cameraPanX) * invZoom + cxGl) * invBase;
+          const visMinY = ((-cyGl - state.cameraPanY) * invZoom + cyGl) * invBase;
+          const visMaxY = ((ch - cyGl - state.cameraPanY) * invZoom + cyGl) * invBase;
+          const showL = visMinX < -1;
+          const showR = visMaxX > state.worldW + 1;
+          const showT = visMinY < -1;
+          const showB = visMaxY > state.worldH + 1;
+          if (showL || showR || showT || showB) {
+            gl.uniform1i(webGl2.uGlowOn, 0);
+            gl.uniform1i(webGl2.uGhostOn, 1);
+            gl.uniform1f(webGl2.uPointSizePx, Math.min(webGl2.maxPointSize, Math.max(2.0, coreDiam)));
+            for (let ty = -1; ty <= 1; ty++) {
+              if (ty === -1 && !showT) continue;
+              if (ty === 1 && !showB) continue;
+              for (let tx = -1; tx <= 1; tx++) {
+                if (tx === 0 && ty === 0) continue;
+                if (tx === -1 && !showL) continue;
+                if (tx === 1 && !showR) continue;
+                gl.uniform2f(webGl2.uGhostOffset, tx * state.worldW, ty * state.worldH);
+                gl.drawArrays(gl.POINTS, 0, n);
+              }
             }
+            gl.uniform1f(webGl2.uPointSizePx, ptSize);
           }
-          gl.uniform1f(webGl2.uPointSizePx, ptSize);
         }
 
         gl.uniform1i(webGl2.uGlowOn, glowOn ? 1 : 0);
@@ -3164,21 +3181,39 @@
         webGpu.renData[14] = state.wrapGhostSaturation; webGpu.renData[15] = state.wrapGhostBrightness;
         dev.queue.writeBuffer(webGpu.renderParamsBuf, 0, webGpu.renData);
 
-        const drawGhosts = state.boundaryMode === 'WRAP' && state.wrapGhostsEnabled && webGpu.ghostBindGroups.length === 8;
-        if (drawGhosts) {
-          let gIdx = 0;
-          for (let ty = -1; ty <= 1; ty++) {
-            for (let tx = -1; tx <= 1; tx++) {
-              if (tx === 0 && ty === 0) continue;
-              const gd = webGpu.ghostData;
-              gd.set(webGpu.renData);
-              gd[7] = 0; // crisp desaturated disk for ghosts
-              gd[10] = tx * w;
-              gd[11] = ty * h;
-              gd[12] = fadeRange;
-              gd[13] = 1;
-              dev.queue.writeBuffer(webGpu.ghostParamsBufs[gIdx], 0, gd);
-              gIdx++;
+        const visibleGhostIndices = [];
+        if (state.boundaryMode === 'WRAP' && state.wrapGhostsEnabled && n <= 40000 && webGpu.ghostBindGroups.length === 8) {
+          const invZoom = 1 / Math.max(0.01, state.cameraZoom);
+          const invBase = 1 / Math.max(0.0001, baseScale);
+          const cxGpu = cw * 0.5, cyGpu = ch * 0.5;
+          const visMinX = ((-cxGpu - state.cameraPanX) * invZoom + cxGpu) * invBase;
+          const visMaxX = ((cw - cxGpu - state.cameraPanX) * invZoom + cxGpu) * invBase;
+          const visMinY = ((-cyGpu - state.cameraPanY) * invZoom + cyGpu) * invBase;
+          const visMaxY = ((ch - cyGpu - state.cameraPanY) * invZoom + cyGpu) * invBase;
+          const showL = visMinX < -1;
+          const showR = visMaxX > w + 1;
+          const showT = visMinY < -1;
+          const showB = visMaxY > h + 1;
+          if (showL || showR || showT || showB) {
+            let gIdx = 0;
+            for (let ty = -1; ty <= 1; ty++) {
+              for (let tx = -1; tx <= 1; tx++) {
+                if (tx === 0 && ty === 0) continue;
+                const vis = (tx === 0 || (tx === -1 && showL) || (tx === 1 && showR))
+                  && (ty === 0 || (ty === -1 && showT) || (ty === 1 && showB));
+                if (vis) {
+                  const gd = webGpu.ghostData;
+                  gd.set(webGpu.renData);
+                  gd[7] = 0; // crisp desaturated disk for ghosts
+                  gd[10] = tx * w;
+                  gd[11] = ty * h;
+                  gd[12] = fadeRange;
+                  gd[13] = 1;
+                  dev.queue.writeBuffer(webGpu.ghostParamsBufs[gIdx], 0, gd);
+                  visibleGhostIndices.push(gIdx);
+                }
+                gIdx++;
+              }
             }
           }
         }
@@ -3221,9 +3256,9 @@
         rPass.setPipeline(webGpu.renderPipeline);
         rPass.setVertexBuffer(0, activeVertBuf);
         rPass.setVertexBuffer(1, webGpu.typesBuf);
-        if (drawGhosts) {
-          for (let gIdx = 0; gIdx < 8; gIdx++) {
-            rPass.setBindGroup(0, webGpu.ghostBindGroups[gIdx]);
+        if (visibleGhostIndices.length > 0) {
+          for (let i = 0; i < visibleGhostIndices.length; i++) {
+            rPass.setBindGroup(0, webGpu.ghostBindGroups[visibleGhostIndices[i]]);
             rPass.draw(6, n, 0, 0);
           }
         }
@@ -3412,66 +3447,86 @@
 
         if (state.boundaryMode === 'WRAP' && state.wrapGhostsEnabled && n <= 30000) {
           const wW = state.worldW, wH = state.worldH;
-          const fadeRange = Math.max(120, Math.min(wW, wH) * state.wrapGhostFadeFraction);
-          const gSat = state.wrapGhostSaturation;
-          const gBri = state.wrapGhostBrightness;
-          const bandAlphas = [0.76, 0.52, 0.30, 0.13];
-          const bandCount = bandAlphas.length;
-          for (let s = 0; s < sCount; s++) {
-            const count = speciesCounts[s];
-            if (!count) continue;
-            const clean = (speciesColors[s] || '#FFFFFF').replace('#', '');
-            const r0 = parseInt(clean.slice(0, 2), 16);
-            const g0 = parseInt(clean.slice(2, 4), 16);
-            const b0 = parseInt(clean.slice(4, 6), 16);
-            const rf = (Number.isFinite(r0) ? r0 : 255) / 255;
-            const gf = (Number.isFinite(g0) ? g0 : 255) / 255;
-            const bf = (Number.isFinite(b0) ? b0 : 255) / 255;
-            const lum = 0.299 * rf + 0.587 * gf + 0.114 * bf;
-            const gr = Math.round(Math.min(255, Math.max(0, (lum + (rf - lum) * gSat) * gBri * 255)));
-            const gg = Math.round(Math.min(255, Math.max(0, (lum + (gf - lum) * gSat) * gBri * 255)));
-            const gb = Math.round(Math.min(255, Math.max(0, (lum + (bf - lum) * gSat) * gBri * 255)));
-            const bandsX = [[], [], [], []];
-            const bandsY = [[], [], [], []];
-            const bx = speciesBucketsX[s], by = speciesBucketsY[s];
-            for (let k = 0; k < count; k++) {
-              const px = bx[k], py = by[k];
-              const nearL = px < fadeRange;
-              const nearR = wW - px < fadeRange;
-              const nearT = py < fadeRange;
-              const nearB = wH - py < fadeRange;
-              if (!nearL && !nearR && !nearT && !nearB) continue;
-              for (let ty = -1; ty <= 1; ty++) {
-                if (ty === -1 && !nearB) continue;
-                if (ty === 1 && !nearT) continue;
-                const gy = py + ty * wH;
-                const outY = Math.max(0, Math.max(-gy, gy - wH));
-                for (let tx = -1; tx <= 1; tx++) {
-                  if (tx === 0 && ty === 0) continue;
-                  if (tx === -1 && !nearR) continue;
-                  if (tx === 1 && !nearL) continue;
-                  const gx = px + tx * wW;
-                  const outX = Math.max(0, Math.max(-gx, gx - wW));
-                  const dist = Math.hypot(outX, outY);
-                  if (dist >= fadeRange) continue;
-                  const bi = Math.min(bandCount - 1, Math.floor((dist / fadeRange) * bandCount));
-                  bandsX[bi].push(gx);
-                  bandsY[bi].push(gy);
+          const invZoom = 1 / Math.max(0.01, state.cameraZoom);
+          const invBase = 1 / Math.max(0.0001, baseScale);
+          const visMinX = ((-cx - state.cameraPanX) * invZoom + cx) * invBase;
+          const visMaxX = ((cw - cx - state.cameraPanX) * invZoom + cx) * invBase;
+          const visMinY = ((-cy - state.cameraPanY) * invZoom + cy) * invBase;
+          const visMaxY = ((ch - cy - state.cameraPanY) * invZoom + cy) * invBase;
+          const showL = visMinX < -1;
+          const showR = visMaxX > wW + 1;
+          const showT = visMinY < -1;
+          const showB = visMaxY > wH + 1;
+          if (showL || showR || showT || showB) {
+            const fadeRange = Math.max(120, Math.min(wW, wH) * state.wrapGhostFadeFraction);
+            const gSat = state.wrapGhostSaturation;
+            const gBri = state.wrapGhostBrightness;
+            const bandAlphas = [0.76, 0.52, 0.30, 0.13];
+            const bandCount = bandAlphas.length;
+            for (let s = 0; s < sCount; s++) {
+              const count = speciesCounts[s];
+              if (!count) continue;
+              const hex = speciesColors[s] || '#FFFFFF';
+              const rgb = ghostRgbCache[s];
+              if (rgb.hex !== hex) {
+                const clean = hex.replace('#', '');
+                const r0 = parseInt(clean.slice(0, 2), 16);
+                const g0 = parseInt(clean.slice(2, 4), 16);
+                const b0 = parseInt(clean.slice(4, 6), 16);
+                rgb.hex = hex;
+                rgb.r = (Number.isFinite(r0) ? r0 : 255) / 255;
+                rgb.g = (Number.isFinite(g0) ? g0 : 255) / 255;
+                rgb.b = (Number.isFinite(b0) ? b0 : 255) / 255;
+              }
+              const rf = rgb.r, gf = rgb.g, bf = rgb.b;
+              const lum = 0.299 * rf + 0.587 * gf + 0.114 * bf;
+              const gr = Math.round(Math.min(255, Math.max(0, (lum + (rf - lum) * gSat) * gBri * 255)));
+              const gg = Math.round(Math.min(255, Math.max(0, (lum + (gf - lum) * gSat) * gBri * 255)));
+              const gb = Math.round(Math.min(255, Math.max(0, (lum + (bf - lum) * gSat) * gBri * 255)));
+              for (let bi = 0; bi < bandCount; bi++) {
+                ghostBandX[bi].length = 0;
+                ghostBandY[bi].length = 0;
+              }
+              const bx = speciesBucketsX[s], by = speciesBucketsY[s];
+              for (let k = 0; k < count; k++) {
+                const px = bx[k], py = by[k];
+                const nearL = showR && px < fadeRange;
+                const nearR = showL && wW - px < fadeRange;
+                const nearT = showB && py < fadeRange;
+                const nearB = showT && wH - py < fadeRange;
+                if (!nearL && !nearR && !nearT && !nearB) continue;
+                for (let ty = -1; ty <= 1; ty++) {
+                  if (ty === -1 && !nearB) continue;
+                  if (ty === 1 && !nearT) continue;
+                  const gy = py + ty * wH;
+                  const outY = Math.max(0, Math.max(-gy, gy - wH));
+                  for (let tx = -1; tx <= 1; tx++) {
+                    if (tx === 0 && ty === 0) continue;
+                    if (tx === -1 && !nearR) continue;
+                    if (tx === 1 && !nearL) continue;
+                    const gx = px + tx * wW;
+                    const outX = Math.max(0, Math.max(-gx, gx - wW));
+                    const dist = Math.hypot(outX, outY);
+                    if (dist >= fadeRange) continue;
+                    const bi = Math.min(bandCount - 1, Math.floor((dist / fadeRange) * bandCount));
+                    ghostBandX[bi].push(gx);
+                    ghostBandY[bi].push(gy);
+                  }
                 }
               }
-            }
-            ctx.fillStyle = `rgb(${gr},${gg},${gb})`;
-            for (let bi = 0; bi < bandCount; bi++) {
-              const lx = bandsX[bi];
-              if (!lx.length) continue;
-              const ly = bandsY[bi];
-              ctx.globalAlpha = bandAlphas[bi];
-              ctx.beginPath();
-              for (let m = 0; m < lx.length; m++) {
-                ctx.moveTo(lx[m] + worldR, ly[m]);
-                ctx.arc(lx[m], ly[m], worldR, 0, Math.PI * 2);
+              ctx.fillStyle = `rgb(${gr},${gg},${gb})`;
+              for (let bi = 0; bi < bandCount; bi++) {
+                const lx = ghostBandX[bi];
+                if (!lx.length) continue;
+                const ly = ghostBandY[bi];
+                ctx.globalAlpha = bandAlphas[bi];
+                ctx.beginPath();
+                for (let m = 0; m < lx.length; m++) {
+                  ctx.moveTo(lx[m] + worldR, ly[m]);
+                  ctx.arc(lx[m], ly[m], worldR, 0, Math.PI * 2);
+                }
+                ctx.fill();
               }
-              ctx.fill();
             }
           }
         }
@@ -3677,6 +3732,7 @@
         document.getElementById('btnOpenPhysics').classList.toggle('active', state.activeSheet === 'PHYSICS');
         document.getElementById('btnOpenPresets').classList.toggle('active', state.activeSheet === 'PRESETS');
         if (state.activeSheet === 'MATRIX') renderMatrixEditor();
+        else if (state.activeSheet === 'PHYSICS') syncControlsFromState();
         renderBrushEditor();
       }
 
@@ -4718,25 +4774,27 @@
         document.getElementById('trailLengthRow').style.display = state.trailsEnabled ? 'flex' : 'none';
         document.getElementById('valTrailLen').textContent = `${Math.round(state.trailPersistence * 100)}%`;
         document.getElementById('slTrailLen').value = state.trailPersistence;
-        renderSpawnChips();
-        renderSpeciesColorPickers();
-        const rMinInt = Math.round(state.rMin);
-        const rMaxInt = Math.round(state.rMax);
-        const particleLegend = document.getElementById('legendParticleText');
-        const coreLegend = document.getElementById('legendCoreText');
-        const bandLegend = document.getElementById('legendBandText');
-        if (particleLegend) particleLegend.textContent = `Particle (${state.particleRadius.toFixed(1)} px)`;
-        if (coreLegend) coreLegend.textContent = `Core Repel (< ${rMinInt} u)`;
-        if (bandLegend) bandLegend.textContent = `Interact Zone (${rMinInt}–${rMaxInt} u)`;
-        drawRadiusDiagram(
-          document.getElementById('radiusDiagramCanvas'),
-          state.rMin,
-          state.rMax,
-          220,
-          '#FB7185',
-          state.particleRadius,
-          state.worldScale
-        );
+        if (state.activeSheet === 'PHYSICS') {
+          renderSpawnChips();
+          renderSpeciesColorPickers();
+          const rMinInt = Math.round(state.rMin);
+          const rMaxInt = Math.round(state.rMax);
+          const particleLegend = document.getElementById('legendParticleText');
+          const coreLegend = document.getElementById('legendCoreText');
+          const bandLegend = document.getElementById('legendBandText');
+          if (particleLegend) particleLegend.textContent = `Particle (${state.particleRadius.toFixed(1)} px)`;
+          if (coreLegend) coreLegend.textContent = `Core Repel (< ${rMinInt} u)`;
+          if (bandLegend) bandLegend.textContent = `Interact Zone (${rMinInt}–${rMaxInt} u)`;
+          drawRadiusDiagram(
+            document.getElementById('radiusDiagramCanvas'),
+            state.rMin,
+            state.rMax,
+            220,
+            '#FB7185',
+            state.particleRadius,
+            state.worldScale
+          );
+        }
       }
 
       function renderSpawnChips() {
