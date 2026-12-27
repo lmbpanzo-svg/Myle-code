@@ -282,7 +282,8 @@ class ParticleViewModel(application: Application) : AndroidViewModel(application
             val effectiveActive = active && state.gpuModeEnabled
             val keepNote = state.gpuModeEnabled ||
                 note.contains("not supported", ignoreCase = true) ||
-                note.contains("fail", ignoreCase = true)
+                note.contains("fail", ignoreCase = true) ||
+                note.contains("error", ignoreCase = true)
             state.copy(
                 gpuActive = effectiveActive,
                 fps = if (effectiveActive && fps > 0) fps else state.fps,

@@ -129,7 +129,9 @@ fun ParticleLifeApp(
 
         val context = LocalContext.current
         val gles31Supported = remember(context) { isGles31Supported(context) }
-        val useGpu = state.gpuModeEnabled && gles31Supported && !state.gpuStatusNote.contains("fail", ignoreCase = true)
+        val useGpu = state.gpuModeEnabled && gles31Supported &&
+            !state.gpuStatusNote.contains("fail", ignoreCase = true) &&
+            !state.gpuStatusNote.contains("error", ignoreCase = true)
         val toggleGpu: () -> Unit = {
             if (state.gpuModeEnabled) {
                 viewModel.setGpuModeEnabled(false)

@@ -275,6 +275,7 @@ fun PhysicsControlSheet(
                         style = MaterialTheme.typography.bodySmall,
                         color = when {
                             gpuStatusNote.contains("fail", ignoreCase = true) ||
+                                gpuStatusNote.contains("error", ignoreCase = true) ||
                                 gpuStatusNote.contains("not supported", ignoreCase = true) -> LabAmber
                             gpuModeEnabled -> LabEmerald.copy(alpha = 0.85f)
                             else -> LabTextSecondary

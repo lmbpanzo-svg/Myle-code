@@ -271,8 +271,8 @@ void main() {
 """
 
 private const val GLSL_VERT = """#version 310 es
-layout(std430, binding = 0) readonly buffer Particles { vec4 particles[]; };
-layout(std430, binding = 1) readonly buffer Types { int types[]; };
+layout(location = 0) in vec2 aPos;
+layout(location = 1) in int aType;
 uniform vec3 uColors[8];
 uniform float uCanvasW;
 uniform float uCanvasH;
@@ -291,7 +291,8 @@ uniform int uGhostOn;
 out vec3 vColor;
 out float vAlphaScale;
 void main() {
-    vec2 p = particles[gl_VertexID].xy + uGhostOffset;
+    vec2 p = aPos + uGhostOffset;
+    vec3 baseCol = uColors[aType & 7];
     if (uGhostOn != 0) {
         float outX = max(0.0, max(-p.x, p.x - uWorldW));
         float outY = max(0.0, max(-p.y, p.y - uWorldH));
@@ -305,12 +306,11 @@ void main() {
         }
         float t = dist / uGhostFadeRange;
         float fade = (1.0 - t) * (1.0 - t);
-        vec3 baseCol = uColors[types[gl_VertexID] & 7];
         float lum = dot(baseCol, vec3(0.299, 0.587, 0.114));
         vColor = mix(vec3(lum), baseCol, uGhostSat) * uGhostBri;
         vAlphaScale = fade * 0.78;
     } else {
-        vColor = uColors[types[gl_VertexID] & 7];
+        vColor = baseCol;
         vAlphaScale = 1.0;
     }
     float cx = uCanvasW * 0.5;
@@ -753,8 +753,12 @@ private class GpuParticleRenderer(
         GLES31.glUniform1f(uRendGhostSat, cfg.wrapGhostSaturation.coerceIn(0f, 1f))
         GLES31.glUniform1f(uRendGhostBri, cfg.wrapGhostBrightness.coerceIn(0.2f, 1f))
         GLES31.glBindVertexArray(vao)
-        GLES31.glBindBufferBase(GLES31.GL_SHADER_STORAGE_BUFFER, 0, particlesBuf[pingPong])
-        GLES31.glBindBufferBase(GLES31.GL_SHADER_STORAGE_BUFFER, 1, typesBuf)
+        GLES31.glBindBuffer(GLES31.GL_ARRAY_BUFFER, particlesBuf[pingPong])
+        GLES31.glEnableVertexAttribArray(0)
+        GLES31.glVertexAttribPointer(0, 2, GLES31.GL_FLOAT, false, 16, 0)
+        GLES31.glBindBuffer(GLES31.GL_ARRAY_BUFFER, typesBuf)
+        GLES31.glEnableVertexAttribArray(1)
+        GLES31.glVertexAttribIPointer(1, 1, GLES31.GL_INT, 4, 0)
 
         // Draw faded low-saturation wrapped edge ghosts only for tiles visible outside the border
         if (cfg.boundaryMode == BoundaryMode.WRAP && cfg.wrapGhostsEnabled && n <= 40_000) {

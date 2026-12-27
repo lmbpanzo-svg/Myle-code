@@ -129,6 +129,7 @@ fun ParticleCanvas(
     var touchScreenPos by remember { mutableStateOf<Offset?>(null) }
 
     val latestConfig by rememberUpdatedState(config)
+    val latestIsPlaying by rememberUpdatedState(isPlaying)
     val latestTool by rememberUpdatedState(activeTool)
     val latestZoom by rememberUpdatedState(cameraZoom)
     val latestPanX by rememberUpdatedState(cameraPanX)
@@ -196,13 +197,15 @@ fun ParticleCanvas(
         }
     }
 
-    // Drive Canvas draw invalidation cleanly on every display VSync without recomposing parent UI
-    LaunchedEffect(Unit) {
+    // Drive Canvas draw invalidation cleanly on every display VSync without recomposing parent UI.
+    // When GPU compute renders the scene (transparentOverlay == true), skip VSync polling so the UI thread stays idle.
+    LaunchedEffect(transparentOverlay) {
+        if (transparentOverlay) return@LaunchedEffect
         var lastSeenVersion = -1L
         while (true) {
             withFrameNanos { frameTime ->
                 val ver = engine.snapshotVersion.get()
-                if (ver != lastSeenVersion || isPlaying) {
+                if (ver != lastSeenVersion || latestIsPlaying) {
                     lastSeenVersion = ver
                     drawTick = frameTime
                 }
