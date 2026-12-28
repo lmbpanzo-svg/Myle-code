@@ -239,6 +239,15 @@ fun ParticleLifeApp(
                             color = LabTextSecondary.copy(alpha = 0.72f),
                             modifier = Modifier.testTag("credits_email"),
                         )
+                        Text(
+                            text = stringResource(R.string.credits_ai),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 8.sp,
+                                letterSpacing = 0.3.sp,
+                            ),
+                            color = LabTextSecondary.copy(alpha = 0.68f),
+                            modifier = Modifier.testTag("credits_ai"),
+                        )
                     }
                 }
             }
